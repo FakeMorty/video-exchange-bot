@@ -2023,4 +2023,7 @@ ES_SOURCE: dict[str, str] = {
     '✅ Ранее недоступное видео восстановлено по новой загрузке и снова доступно в ленте. Повторная награда не начислялась.': '✅ El video que no estaba disponible se restauró con tu nueva carga y vuelve a estar en el feed. No se otorgó una recompensa duplicada.',
     '✅ Ранее недоступное фото восстановлено по новой загрузке и снова доступно. Повторная награда не начислялась.': '✅ La foto que no estaba disponible se restauró con tu nueva carga y vuelve a estar disponible. No se otorgó una recompensa duplicada.',
     'Несоответствие метки состава видео': 'La etiqueta de composición del video no coincide',
+    'Не удалось открыть магазин. Попробуй ещё раз через минуту.': 'No se pudo abrir la tienda. Inténtalo de nuevo en un minuto.',
+    'Не удалось загрузить офферы. Попробуй ещё раз через минуту.': 'No se pudieron cargar las ofertas. Inténtalo de nuevo en un minuto.',
+    'Не удалось открыть рефералку. Попробуй ещё раз через минуту.': 'No se pudo abrir la sección de referidos. Inténtalo de nuevo en un minuto.',
 }

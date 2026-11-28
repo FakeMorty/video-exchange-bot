@@ -1,11 +1,10 @@
 """Private curator workflow and viewer category preferences."""
 from aiogram import Router, F
 from aiogram.filters import Command
-from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
-from sqlalchemy import select
 
 from app.db import async_session
+from app.logger import get_logger, log_exception
 from app.i18n import t
 from app.models import Video
 from app.keyboards import menu_button_variants
@@ -15,6 +14,7 @@ from app.services import (
 )
 
 router = Router()
+logger = get_logger(__name__)
 
 
 def _advanced_keyboard(user):
@@ -129,18 +129,47 @@ async def curator_info(callback: CallbackQuery):
 
 @router.callback_query(F.data == "curator_next")
 async def curator_next(callback: CallbackQuery):
-    async with async_session() as session:
-        video = await get_next_video_for_curation(session, callback.from_user.id)
-        if not video:
-            await callback.answer("Сейчас нет одобренных видео без метки.", show_alert=True)
-            return
-        video_id = video.id
-        file_id = video.telegram_file_id
+    # Убираем индикатор Telegram сразу: запрос БД и отправка видео могут занять время.
+    await callback.answer("Ищу следующее видео…")
+    try:
+        async with async_session() as session:
+            curator = await get_user(session, callback.from_user.id)
+            if not curator or curator.curator_status != "active":
+                notice = "Роль смотрящего сейчас не активна. Попроси администратора назначить тебя."
+                video = None
+            else:
+                video = await get_next_video_for_curation(session, callback.from_user.id)
+                notice = (
+                    "Пока нет одобренных видео без метки состава. Попробуй позже или сообщи администратору."
+                    if video is None else ""
+                )
+            if video:
+                video_id = video.id
+                file_id = video.telegram_file_id
+    except Exception:
+        log_exception(logger, "Curator could not fetch next video", telegram_id=callback.from_user.id)
+        await callback.message.answer("Не удалось получить видео из очереди. Попробуй ещё раз через минуту; если повторится — сообщи администратору.")
+        return
+
+    if not video:
+        await callback.message.answer(notice)
+        return
+
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text=label, callback_data=f"curator_label:{video_id}:{key}")
     ] for key, label in VIDEO_VIEW_CATEGORIES.items()])
-    await callback.message.answer_video(file_id, caption=f"Видео #{video_id} — выбери нейтральную метку состава, чтобы продолжить:", reply_markup=keyboard)
-    await callback.answer()
+    try:
+        await callback.message.answer_video(
+            file_id,
+            caption=f"Видео #{video_id} — выбери нейтральную метку состава, чтобы продолжить:",
+            reply_markup=keyboard,
+        )
+    except Exception:
+        log_exception(
+            logger, "Curator video delivery failed",
+            telegram_id=callback.from_user.id, video_id=video_id,
+        )
+        await callback.message.answer("Не удалось отправить это видео. Оно осталось в очереди; сообщи администратору, указав номер видео, чтобы он проверил файл.")
 
 
 @router.callback_query(F.data.startswith("curator_label:"))

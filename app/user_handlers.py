@@ -2141,10 +2141,16 @@ async def handle_photo_upload(message: Message):
 # REFERRALS
 # =========================
 @router.message(F.text.in_(menu_button_variants("referrals")))
-async def btn_referrals(message: Message, state: FSMContext):
+async def btn_referrals(
+    message: Message,
+    state: FSMContext,
+    *,
+    telegram_id: int | None = None,
+):
     await state.clear()
     async with async_session() as session:
-        user = await get_user(session, message.from_user.id)
+        # In callback-originated flows, message.from_user is the bot, not the clicker.
+        user = await get_user(session, telegram_id or message.from_user.id)
         if not user:
             return
         if not await require_nickname(message, user):
@@ -2183,10 +2189,16 @@ async def _show_store(target: Message, user: User) -> None:
 
 
 @router.message(F.text.in_(menu_button_variants("buy")))
-async def btn_store(message: Message, state: FSMContext):
+async def btn_store(
+    message: Message,
+    state: FSMContext,
+    *,
+    telegram_id: int | None = None,
+):
     await state.clear()
     async with async_session() as session:
-        user = await get_user(session, message.from_user.id)
+        # Callback messages are authored by the bot; use callback.from_user.id.
+        user = await get_user(session, telegram_id or message.from_user.id)
         if not user or not await require_nickname(message, user):
             return
         await _show_store(message, user)
@@ -3339,9 +3351,14 @@ async def styles_case_open(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "btn_buy")
 async def cb_btn_buy(callback: CallbackQuery, state: FSMContext):
-    # Точки входа из рекламы и low-balance сценариев ведут в единый магазин.
-    await btn_store(callback.message, state)  # type: ignore
+    # Stop Telegram's spinner before DB access in the store view.
     await callback.answer()
+    try:
+        # Callback messages are authored by the bot, so pass the actual clicker's ID.
+        await btn_store(callback.message, state, telegram_id=callback.from_user.id)  # type: ignore
+    except Exception:
+        logger.exception("Could not open store from callback")
+        await callback.message.answer(t('Не удалось открыть магазин. Попробуй ещё раз через минуту.'))
 
 # =========================
 # OFFERS
@@ -3366,12 +3383,17 @@ async def btn_offers(message: Message, state: FSMContext):
 
 @router.callback_query(F.data == "offers_participation")
 async def offers_participation(callback: CallbackQuery):
-    async with async_session() as session:
-        offers = await get_active_offers(session)
+    await callback.answer()
+    try:
+        async with async_session() as session:
+            offers = await get_active_offers(session)
+    except Exception:
+        logger.exception("Could not load offers from callback")
+        await callback.message.answer(t('Не удалось загрузить офферы. Попробуй ещё раз через минуту.'))
+        return
 
     if not offers:
         await callback.message.answer(t('😔 Активных офферов нет.'))
-        await callback.answer()
         return
 
     await callback.message.answer(
@@ -3379,7 +3401,6 @@ async def offers_participation(callback: CallbackQuery):
         parse_mode="HTML",
         reply_markup=offers_list_keyboard(offers)
     )
-    await callback.answer()
 
 
 @router.callback_query(F.data == "back_to_offers")
@@ -3783,17 +3804,21 @@ async def forced_offer_continue(callback: CallbackQuery):
 
 @router.callback_query(F.data == "dismiss_low_balance_hint")
 async def dismiss_low_balance_hint(callback: CallbackQuery):
+    await callback.answer(t('Хорошо! Офферы всегда доступны в меню 💰'))
     try:
         await callback.message.delete()
     except Exception:
-        pass
-    await callback.answer(t('Хорошо! Офферы всегда доступны в меню 💰'))
+        logger.exception("Could not delete low-balance hint message")
 
 
 @router.callback_query(F.data == "low_balance_referrals")
 async def low_balance_referrals(callback: CallbackQuery, state: FSMContext):
-    await btn_referrals(callback.message, state)
     await callback.answer()
+    try:
+        await btn_referrals(callback.message, state, telegram_id=callback.from_user.id)
+    except Exception:
+        logger.exception("Could not open referrals from low-balance hint")
+        await callback.message.answer(t('Не удалось открыть рефералку. Попробуй ещё раз через минуту.'))
 
 
 # =========================
