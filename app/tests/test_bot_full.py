@@ -5327,3 +5327,125 @@ def test_category_preferences_are_validated_and_multiple():
     assert parse_video_category_preferences("men_only,invalid,women_only,men_only") == [
         "men_only", "women_only", "men_only"
     ]
+
+
+@pytest.mark.asyncio
+async def test_curator_next_acknowledges_and_explains_empty_queue(monkeypatch):
+    """The curator action should stop the Telegram spinner and say why no clip appeared."""
+    from unittest.mock import AsyncMock
+    from app import curator_handlers
+
+    class EmptySession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr(curator_handlers, "async_session", lambda: EmptySession())
+    monkeypatch.setattr(
+        curator_handlers, "get_user",
+        AsyncMock(return_value=SimpleNamespace(curator_status="active")),
+    )
+    monkeypatch.setattr(curator_handlers, "get_next_video_for_curation", AsyncMock(return_value=None))
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=97001),
+        answer=AsyncMock(),
+        message=SimpleNamespace(answer=AsyncMock(), answer_video=AsyncMock()),
+    )
+
+    await curator_handlers.curator_next(callback)
+
+    callback.answer.assert_awaited_once_with("Ищу следующее видео…")
+    callback.message.answer.assert_awaited_once()
+    assert "нет одобренных видео без метки" in callback.message.answer.await_args.args[0]
+    callback.message.answer_video.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_curator_next_reports_video_delivery_failure(monkeypatch):
+    """Invalid/unavailable Telegram media should not fail silently for the curator."""
+    from unittest.mock import AsyncMock
+    from app import curator_handlers
+
+    class VideoSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr(curator_handlers, "async_session", lambda: VideoSession())
+    monkeypatch.setattr(
+        curator_handlers, "get_user",
+        AsyncMock(return_value=SimpleNamespace(curator_status="active")),
+    )
+    monkeypatch.setattr(
+        curator_handlers, "get_next_video_for_curation",
+        AsyncMock(return_value=SimpleNamespace(id=34, telegram_file_id="broken-file-id")),
+    )
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=97001),
+        answer=AsyncMock(),
+        message=SimpleNamespace(
+            answer=AsyncMock(),
+            answer_video=AsyncMock(side_effect=RuntimeError("media unavailable")),
+        ),
+    )
+
+    await curator_handlers.curator_next(callback)
+
+    callback.answer.assert_awaited_once_with("Ищу следующее видео…")
+    callback.message.answer_video.assert_awaited_once()
+    assert "Не удалось отправить это видео" in callback.message.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_low_balance_buy_callback_uses_clicking_users_id(monkeypatch):
+    """A callback Message is authored by the bot; store must load the clicker."""
+    from unittest.mock import AsyncMock
+    import app.user_handlers as user_handlers
+
+    calls = []
+
+    async def store_handler(message, state, *, telegram_id=None):
+        calls.append(("store", telegram_id))
+
+    async def answer(*args, **kwargs):
+        calls.append(("ack", None))
+
+    monkeypatch.setattr(user_handlers, "btn_store", store_handler)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=81001),
+        message=SimpleNamespace(from_user=SimpleNamespace(id=99999)),
+        answer=answer,
+    )
+
+    await user_handlers.cb_btn_buy(callback, state=SimpleNamespace())
+
+    assert calls == [("ack", None), ("store", 81001)]
+
+
+@pytest.mark.asyncio
+async def test_low_balance_referral_callback_uses_clicking_users_id(monkeypatch):
+    """Do not look up the bot's Telegram account when opening referrals from a callback."""
+    import app.user_handlers as user_handlers
+
+    calls = []
+
+    async def referral_handler(message, state, *, telegram_id=None):
+        calls.append(("referrals", telegram_id))
+
+    async def answer(*args, **kwargs):
+        calls.append(("ack", None))
+
+    monkeypatch.setattr(user_handlers, "btn_referrals", referral_handler)
+    callback = SimpleNamespace(
+        from_user=SimpleNamespace(id=81002),
+        message=SimpleNamespace(from_user=SimpleNamespace(id=99999)),
+        answer=answer,
+    )
+
+    await user_handlers.low_balance_referrals(callback, state=SimpleNamespace())
+
+    assert calls == [("ack", None), ("referrals", 81002)]
