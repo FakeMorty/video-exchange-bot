@@ -29,6 +29,7 @@ from app.config import (
     ENABLE_SUBSCRIPTION_AUDIT,
     ENABLE_LOTTERY,
     LOTTERY_DRAW_SECRET,
+    LOTTERY_SECONDS_PER_BALL,
     ADMINS,
 )
 from app.db import engine, init_db, async_session
