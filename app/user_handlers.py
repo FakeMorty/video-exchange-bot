@@ -2388,7 +2388,10 @@ async def cb_buy_pack(callback: CallbackQuery):
         # Admin free — выдаём монеты без оплаты
         if await is_admin_free_eligible(session, callback.from_user.id, user):
             coins = pack["coins"]
-            bonus = to_decimal(FIRST_PURCHASE_DAILY_BONUS)
+            bonus_value = await get_runtime_value(session, "first_purchase_daily_bonus")
+            if bonus_value is None:
+                bonus_value = FIRST_PURCHASE_DAILY_BONUS
+            bonus = to_decimal(bonus_value)
             total = to_decimal(coins) + bonus
             
             user = await change_balance_atomic(
@@ -2419,7 +2422,9 @@ async def cb_buy_pack(callback: CallbackQuery):
         # инвойсе — раньше они всплывали только после оплаты.
         try:
             bonus_mult, first_today = await purchase_bonus_context(session, user.id)
-            bonus_note = describe_purchase_bonuses(pack['coins'], bonus_mult, first_today)
+            bonus_note = await describe_purchase_bonuses(
+                session, pack['coins'], bonus_mult, first_today
+            )
         except Exception:
             bonus_note = ""
 
@@ -2537,7 +2542,10 @@ async def process_custom_stars(message: Message, state: FSMContext):
         # Admin free — выдаём монеты без оплаты
         if await is_admin_free_eligible(session, message.from_user.id, user):
             coins = int(await stars_to_coins_amount(session, stars))
-            bonus = to_decimal(FIRST_PURCHASE_DAILY_BONUS)
+            bonus_value = await get_runtime_value(session, "first_purchase_daily_bonus")
+            if bonus_value is None:
+                bonus_value = FIRST_PURCHASE_DAILY_BONUS
+            bonus = to_decimal(bonus_value)
             total = to_decimal(coins) + bonus
 
             user = await change_balance_atomic(

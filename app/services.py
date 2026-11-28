@@ -2035,7 +2035,12 @@ async def apply_successful_payment(session: AsyncSession, payload: str) -> tuple
         )
         credited_total = payment.coins_amount * to_decimal(bonus_multiplier)
         if first_today:
-            credited_total += to_decimal(FIRST_PURCHASE_DAILY_BONUS)
+            first_purchase_bonus = await get_runtime_value(
+                session, "first_purchase_daily_bonus"
+            )
+            if first_purchase_bonus is None:
+                first_purchase_bonus = FIRST_PURCHASE_DAILY_BONUS
+            credited_total += to_decimal(first_purchase_bonus)
         await change_balance_atomic(session, user.id, credited_total, "purchase",
                                     details=f"payload={payload}, bonus_mult={bonus_multiplier}, first_today={first_today}")
         await session.commit()
@@ -2075,18 +2080,27 @@ async def purchase_bonus_context(
     return bonus_multiplier, paid_today is None
 
 
-def describe_purchase_bonuses(coins, bonus_multiplier: float, first_today: bool) -> str:
+async def describe_purchase_bonuses(
+    session: AsyncSession, coins, bonus_multiplier: float, first_today: bool
+) -> str:
     """Короткая приписка к инвойсу: что будет начислено сверх номинала."""
+    first_purchase_bonus = await get_runtime_value(
+        session, "first_purchase_daily_bonus"
+    )
+    if first_purchase_bonus is None:
+        first_purchase_bonus = FIRST_PURCHASE_DAILY_BONUS
+    first_purchase_bonus = to_decimal(first_purchase_bonus)
+
     parts: list[str] = []
     if bonus_multiplier and bonus_multiplier != 1.0:
         parts.append(t('×{mult:g} к монетам', mult=bonus_multiplier))
-    if first_today and FIRST_PURCHASE_DAILY_BONUS:
-        parts.append(t('+{bonus} за первую покупку дня', bonus=to_decimal(FIRST_PURCHASE_DAILY_BONUS)))
+    if first_today and first_purchase_bonus:
+        parts.append(t('+{bonus} за первую покупку дня', bonus=first_purchase_bonus))
     if not parts:
         return ""
     total = to_decimal(coins) * to_decimal(bonus_multiplier)
     if first_today:
-        total += to_decimal(FIRST_PURCHASE_DAILY_BONUS)
+        total += first_purchase_bonus
     return t(' Бонус: {parts}. Итого ≈ {total:.0f} монет.', parts=", ".join(parts), total=total)
 
 
@@ -3695,13 +3709,24 @@ async def mark_offer_shown(session: AsyncSession, user_id: int,
 
 
 async def should_show_low_balance_hint(session: AsyncSession, user: "User") -> bool:
-    if float(user.balance) > SMART_AD_LOW_BALANCE_THRESHOLD:
+    threshold = await get_runtime_value(
+        session, "smart_ad_low_balance_threshold"
+    )
+    if threshold is None:
+        threshold = SMART_AD_LOW_BALANCE_THRESHOLD
+    if float(user.balance) > float(threshold):
         return False
+
+    interval_minutes = await get_runtime_value(
+        session, "smart_ad_low_balance_hint_interval"
+    )
+    if interval_minutes is None:
+        interval_minutes = SMART_AD_LOW_BALANCE_HINT_INTERVAL_MINUTES
     state = await get_or_create_user_ad_state(session, user.id)
     if state.last_low_balance_hint_at is None:
         return True
     elapsed = (utc_now() - state.last_low_balance_hint_at).total_seconds() / 60
-    return elapsed >= SMART_AD_LOW_BALANCE_HINT_INTERVAL_MINUTES
+    return elapsed >= float(interval_minutes)
 
 
 async def mark_low_balance_hint_shown(session: AsyncSession, user_id: int) -> None:
