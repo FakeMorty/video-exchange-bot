@@ -2723,6 +2723,17 @@ async def on_startup(app):
         except Exception as e:
             log_error(logger, f"Schema drift check error: {e}")
 
+    # Однократно повышаем цены сохранённых runtime-настроек, которые иначе
+    # перекрыли бы обновлённые значения каталога из config.py.
+    try:
+        from app.services import migrate_shop_prices_increased
+        async with async_session() as session:
+            migrated = await migrate_shop_prices_increased(session)
+        if migrated:
+            log_info(logger, "Runtime shop prices increased by approximately 2.5x")
+    except Exception as e:
+        log_error(logger, f"Shop price migration error: {e}")
+
     # DB Maintenance
     from app.utils.db_fix import fix_database
     try:
