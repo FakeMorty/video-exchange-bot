@@ -2046,4 +2046,6 @@ PT_SOURCE: dict[str, str] = {
     'Не удалось открыть магазин. Попробуй ещё раз через минуту.': 'Não foi possível abrir a loja. Tente novamente em um minuto.',
     'Не удалось загрузить офферы. Попробуй ещё раз через минуту.': 'Não foi possível carregar as ofertas. Tente novamente em um minuto.',
     'Не удалось открыть рефералку. Попробуй ещё раз через минуту.': 'Não foi possível abrir a seção de indicações. Tente novamente em um minuto.',
+    'Не хотите оплачивать по ссылке? Можно перевести напрямую на карту: <code>{card_number}</code>. После выбора пакета бот покажет точную сумму перевода.': 'Não quer pagar pelo link? Você pode transferir diretamente para o cartão: <code>{card_number}</code>. O bot mostrará o valor exato após escolher o pacote.',
+    'Не хотите платить по ссылке? Переведите ровно {amount_rub} ₽ на карту: <code>{card_number}</code>. В комментарии укажите свой Telegram ID или юзернейм с @, затем нажмите «Я перевёл» для проверки перевода.': 'Não quer pagar pelo link? Transfira exatamente {amount_rub} ₽ para o cartão: <code>{card_number}</code>. Inclua seu ID do Telegram ou nome de usuário com @ no comentário e toque em «Já transferi» para que o pagamento seja verificado.',
 }

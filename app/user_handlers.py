@@ -2265,8 +2265,11 @@ async def _show_card_packages(message: Message, state: FSMContext):
         await message.answer(t('⚠️ Пакеты временно недоступны. Попробуйте ещё раз.'))
         return
 
+    from app.config import CARD_PAYMENT_NUMBER
     text = (
         t('💳 <b>Пополнение переводом на карту</b>\n\nВыберите пакет и переведите точную сумму по ссылке. В комментарии к переводу обязательно укажите свой юзернейм в Telegram с символом @ (например, @Who5037) или Telegram ID — по нему админ найдёт ваш аккаунт и начислит монеты после проверки перевода.')
+        + "\n\n"
+        + t('Не хотите оплачивать по ссылке? Можно перевести напрямую на карту: <code>{card_number}</code>. После выбора пакета бот покажет точную сумму перевода.', card_number=CARD_PAYMENT_NUMBER)
     )
     rows = [
         [InlineKeyboardButton(text=t("{amount} ₽ — {title}", amount=p_data['amount'], title=t(p_data['title'])), callback_data=f"card_pack:{p_id}")]
@@ -2279,6 +2282,17 @@ async def _show_card_packages(message: Message, state: FSMContext):
 
 # Совместимость со старым именем (DonationAlerts удалён).
 _show_legacy_donationalerts = _show_card_packages
+
+
+def _direct_card_transfer_hint(amount_rub: int) -> str:
+    from app.config import CARD_PAYMENT_NUMBER
+    return t(
+        'Не хотите платить по ссылке? Переведите ровно {amount_rub} ₽ на карту: '
+        '<code>{card_number}</code>. В комментарии укажите свой Telegram ID '
+        'или юзернейм с @, затем нажмите «Я перевёл» для проверки перевода.',
+        amount_rub=amount_rub,
+        card_number=CARD_PAYMENT_NUMBER,
+    )
 
 
 def _card_username_hint(user) -> str:
@@ -2304,8 +2318,14 @@ async def cb_card_pack(callback: CallbackQuery):
         username = (getattr(user, "username", None) or "").lstrip("@") or None
         hint = _card_username_hint(user)
 
+    amount_rub = int(package['amount'])
+    payment_text = t(
+        '💳 <b>Оплата переводом на карту: {arg0}</b>\n\nСумма к переводу: <b>{arg1} ₽</b>\n\n1️⃣ Нажмите «Перейти к оплате» и переведите ровно <b>{arg1} ₽</b>.\n2️⃣ В комментарии к переводу обязательно укажите свой юзернейм в Telegram вместе с @ (например, @Who5037) или Telegram ID.\n\n{hint}\n\nПосле перевода нажмите «Я перевёл» — заявка уйдёт админу, а монеты/VIP зачислятся после проверки перевода.',
+        arg0=t(package['title']), arg1=amount_rub, hint=hint
+    )
+    payment_text += "\n\n" + _direct_card_transfer_hint(amount_rub)
     await callback.message.answer(
-        t('💳 <b>Оплата переводом на карту: {arg0}</b>\n\nСумма к переводу: <b>{arg1} ₽</b>\n\n1️⃣ Нажмите «Перейти к оплате» и переведите ровно <b>{arg1} ₽</b>.\n2️⃣ В комментарии к переводу обязательно укажите свой юзернейм в Telegram вместе с @ (например, @Who5037) или Telegram ID.\n\n{hint}\n\nПосле перевода нажмите «Я перевёл» — заявка уйдёт админу, а монеты/VIP зачислятся после проверки перевода.', arg0=t(package['title']), arg1=int(package['amount']), hint=hint),
+        payment_text,
         parse_mode="HTML",
         reply_markup=card_payment_keyboard(package_key, username=username, user_id=user.telegram_id),
     )
