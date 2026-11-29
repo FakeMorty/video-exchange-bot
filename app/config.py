@@ -99,12 +99,13 @@ STARS_TO_COINS_RATE = _get_float("STARS_TO_COINS_RATE", 30.0)
 
 # Оплата переводом на карту (Т-Банк): ручная сверка админом.
 # Автоматической сверки платежей нет: пользователь переводит точную сумму
-# по ссылке и обязательно указывает в комментарии свой юзернейм в Telegram,
+# по ссылке или напрямую на номер карты и указывает Telegram ID/юзернейм,
 # а админ проверяет перевод и начисляет монеты/VIP через конвертер в админке.
 CARD_PAYMENT_URL = _get_str(
     "CARD_PAYMENT_URL",
     "https://www.tbank-online.com/rm/r_ZAVxbmCrOP.IZpYpwbnlB/CRDOu48229",
 )
+CARD_PAYMENT_NUMBER = _get_str("CARD_PAYMENT_NUMBER", "2200701234326400")
 RUB_TO_COINS_RATE = _get_float("RUB_TO_COINS_RATE", 10.0)  # 1 RUB = 10 монет
 VIP_PRICE_RUB = _get_float("VIP_PRICE_RUB", 150.0)        # 150 RUB = 30 дней VIP
 

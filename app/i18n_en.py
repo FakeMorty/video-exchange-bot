@@ -2015,4 +2015,6 @@ EN_SOURCE: dict[str, str] = {
     'Не удалось открыть магазин. Попробуй ещё раз через минуту.': 'Could not open the shop. Please try again in a minute.',
     'Не удалось загрузить офферы. Попробуй ещё раз через минуту.': 'Could not load offers. Please try again in a minute.',
     'Не удалось открыть рефералку. Попробуй ещё раз через минуту.': 'Could not open referrals. Please try again in a minute.',
+    'Не хотите оплачивать по ссылке? Можно перевести напрямую на карту: <code>{card_number}</code>. После выбора пакета бот покажет точную сумму перевода.': "Don't want to pay through the link? You can transfer directly to the card: <code>{card_number}</code>. The bot will show the exact amount after you choose a package.",
+    'Не хотите платить по ссылке? Переведите ровно {amount_rub} ₽ на карту: <code>{card_number}</code>. В комментарии укажите свой Telegram ID или юзернейм с @, затем нажмите «Я перевёл» для проверки перевода.': "Don't want to pay through the link? Transfer exactly {amount_rub} ₽ to the card: <code>{card_number}</code>. Add your Telegram ID or @username in the transfer note, then tap “I have transferred” so the payment can be checked.",
 }
