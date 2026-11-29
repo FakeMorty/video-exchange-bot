@@ -1392,6 +1392,7 @@ async def test_on_startup_only_runs_initialization_steps_for_sqlite():
         patch("app.utils.db_fix.fix_database", AsyncMock()) as fix_database,
         patch.object(main, "_notify_admins_started", AsyncMock()) as notify_admins,
         patch("app.services.ensure_holiday_events", AsyncMock(return_value=0)) as ensure_holidays,
+        patch("app.services.migrate_shop_prices_increased", AsyncMock(return_value=False)),
         patch.object(main, "async_session", lambda: _DummySessionCtx()),
         patch.object(main.web, "AppRunner") as app_runner_cls,
         patch.object(main.asyncio, "create_task") as create_task,
@@ -1418,6 +1419,7 @@ async def test_on_startup_uses_alembic_for_postgres_without_init_db():
         patch("app.utils.db_fix.fix_database", AsyncMock()) as fix_database,
         patch.object(main, "_notify_admins_started", AsyncMock()) as notify_admins,
         patch("app.services.ensure_holiday_events", AsyncMock(return_value=0)),
+        patch("app.services.migrate_shop_prices_increased", AsyncMock(return_value=False)),
         patch.object(main.asyncio, "to_thread", AsyncMock()) as to_thread,
     ):
         await main.on_startup(app)
@@ -2239,10 +2241,10 @@ async def test_stars_discount_affects_displayed_vip_and_pack_prices():
         vip_price, packs, _ = await get_current_prices(session, user.id)
 
         assert discount == 0.25
-        assert vip_price == 338
-        assert packs["pack_50"]["stars"] == 338
-        assert packs["pack_100"]["stars"] == 675
-        assert packs["pack_200"]["stars"] == 1350
+        assert vip_price == 844
+        assert packs["pack_50"]["stars"] == 844
+        assert packs["pack_100"]["stars"] == 1688
+        assert packs["pack_200"]["stars"] == 3375
 
     await engine.dispose()
 
@@ -2367,14 +2369,14 @@ async def test_offer_stars_price_not_cheaper_than_shop():
         await conn.run_sync(Base.metadata.create_all)
 
     async with Session() as session:
-        # Лучший курс магазина = 1800/2200 = 9/11 ≈ 0.818 Stars/монету.
-        assert await coins_to_stars_price(session, Decimal("50")) == 41   # 40.9 -> 41
-        assert await coins_to_stars_price(session, Decimal("55")) == 45   # ровно 45
-        assert await coins_to_stars_price(session, Decimal("101")) == 83  # 82.6 -> 83
+        # Лучший курс магазина = 4500/2200 ≈ 2.045 Stars/монету.
+        assert await coins_to_stars_price(session, Decimal("50")) == 103
+        assert await coins_to_stars_price(session, Decimal("55")) == 113
+        assert await coins_to_stars_price(session, Decimal("101")) == 207
 
         # Со скидкой перки цена снижается, но не ниже 1 и округляется вверх.
         base = await coins_to_stars_price(session, Decimal("55"))
-        assert _math.ceil(base * 0.75) == 34
+        assert _math.ceil(base * 0.75) == 85
     await engine.dispose()
 
 
@@ -2389,15 +2391,15 @@ async def test_custom_stars_topup_uses_shop_rate_not_inflated():
         await conn.run_sync(Base.metadata.create_all)
 
     async with Session() as session:
-        # 1 Star ≈ 2200/1800 = 1.2222 монет (floor): 100 Stars -> 122, не 3000.
-        assert await stars_to_coins_amount(session, 100) == Decimal(122)
-        assert await stars_to_coins_amount(session, 450) == Decimal(550)
+        # 1 Star ≈ 2200/4500 = 0.4889 монет (floor): 100 Stars -> 48.
+        assert await stars_to_coins_amount(session, 100) == Decimal(48)
+        assert await stars_to_coins_amount(session, 450) == Decimal(220)
 
         user = User(telegram_id=9601, balance=Decimal("0"), nickname_set=True, display_name="CustomBuyer")
         session.add(user)
         await session.flush()
         pay = await create_custom_payment(session, user.id, 100)
-        assert pay.coins_amount == Decimal(122)
+        assert pay.coins_amount == Decimal(48)
         assert pay.stars_amount == 100
     await engine.dispose()
 
@@ -2915,14 +2917,14 @@ async def test_suite_growth_pack():
         assert await is_starter_pack_eligible(s, u), "starter: not eligible fresh"
         _, packs, _ = await get_current_prices(s, uid2)
         sp = packs.get("starterpack")
-        assert sp and sp["stars"] == 81 and sp["coins"] == 500, f"starter price: {sp}"
+        assert sp and sp["stars"] == 200 and sp["coins"] == 500, f"starter price: {sp}"
         pay = await create_payment(s, uid2, "starterpack")
-        assert pay.stars_amount == 81
+        assert pay.stars_amount == 200
         paym, credited = await apply_successful_payment(s, pay.payload)
         assert paym and float(credited) >= 500, f"starter apply: {credited}"
         u = await s.get(User, uid2)
         assert not await is_starter_pack_eligible(s, u), "starter: still eligible after paid"
-    print("PASS  growth B: starter pack 81 Stars/500, одноразовость")
+    print("PASS  growth B: starter pack 200 Stars/500, одноразовость")
 
     # ---------- C. Zalip upsell ----------
     async with async_session() as s:
@@ -3477,7 +3479,7 @@ async def test_card_payment_integration():
         session.add(u1)
         await session.commit()
 
-        # 1. Начисление за перевод на карту: 100 RUB = 1000 монет по курсу 1:10
+        # 1. Начисление за перевод на карту: 100 RUB = 400 монет по курсу 1:4
         mock_bot = AsyncMock()
         ok, msg = await credit_card_payment(
             session=session,
@@ -3487,11 +3489,11 @@ async def test_card_payment_integration():
             bot=mock_bot
         )
         assert ok is True
-        assert "+1 000 монет" in msg
+        assert "+400 монет" in msg
 
-        # Check balance increased to 1100
+        # Check balance increased to 500
         refreshed_u1 = (await session.execute(select(User).where(User.telegram_id == 888001))).scalar_one()
-        assert refreshed_u1.balance == Decimal("1100.00")
+        assert refreshed_u1.balance == Decimal("500.00")
 
         # Check notification sent to user
         mock_bot.send_message.assert_called()
@@ -3506,7 +3508,7 @@ async def test_card_payment_integration():
         )
         assert ok_unknown is False
         refreshed_u1 = (await session.execute(select(User).where(User.telegram_id == 888001))).scalar_one()
-        assert refreshed_u1.balance == Decimal("1100.00")
+        assert refreshed_u1.balance == Decimal("500.00")
 
         # 3. Тип награды задаёт только админ (reward_type), а не текст:
         #    начисление монет по умолчанию не выдаёт VIP.
@@ -3699,7 +3701,7 @@ async def test_card_converter_and_packages():
         await session.refresh(user)
 
         packs = await get_shop_card_packages(session)
-        assert packs["coins_100"]["amount"] == 100
+        assert packs["coins_100"]["amount"] == 250
         assert packs["coins_100"]["coins"] == 1000
 
         # Явное число монет из пакета (админ подтвердил перевод пакета)
@@ -3721,7 +3723,7 @@ async def test_card_converter_and_packages():
         )
         assert ok2 is True
         refreshed_user = (await session.execute(select(User).where(User.id == user.id))).scalar_one()
-        assert refreshed_user.balance == Decimal("1250.00")
+        assert refreshed_user.balance == Decimal("1100.00")
 
     await engine.dispose()
 
@@ -4033,9 +4035,9 @@ async def test_shop_star_price_overrides_flow_to_prices_and_payments():
         await conn.run_sync(Base.metadata.create_all)
 
     async with Session() as session:
-        # Дефолты из config
+        # Дефолты из config (цены повышены примерно в 2,5 раза)
         packs = await get_shop_star_packages(session)
-        assert packs["pack_50"]["stars"] == 450
+        assert packs["pack_50"]["stars"] == 1125
 
         # Админ поднял цену пакета
         await set_setting(session, "shop_stars_pack_50", "600")
@@ -4055,10 +4057,10 @@ async def test_shop_star_price_overrides_flow_to_prices_and_payments():
         # Некорректное значение игнорируется (возврат к дефолту)
         await set_setting(session, "shop_stars_pack_50", "garbage")
         packs = await get_shop_star_packages(session)
-        assert packs["pack_50"]["stars"] == 450
+        assert packs["pack_50"]["stars"] == 1125
         await set_setting(session, "shop_stars_pack_50", "0")
         packs = await get_shop_star_packages(session)
-        assert packs["pack_50"]["stars"] == 450
+        assert packs["pack_50"]["stars"] == 1125
 
     await engine.dispose()
 
@@ -4079,23 +4081,22 @@ async def test_promocode_cost_never_cheaper_than_shop():
         await conn.run_sync(Base.metadata.create_all)
 
     async with Session() as session:
-        # Дефолтный магазин: лучший базовый курс = 1800/2200 ≈ 0.818 Stars/монету.
-        # Старая цена 200 монет × 1 исп. была 200 * 0.5 = 100 Stars — дешевле
-        # магазина (164 Stars). Теперь floor = 200 * 0.818 * 1.10 ≈ 180.
+        # Дефолтный магазин: лучший базовый курс = 4500/2200 ≈ 2.045 Stars/монету.
+        # С наценкой промокодная цена 200 монет не ниже 450 Stars.
         rate = await get_shop_effective_star_rate(session)
-        assert abs(rate - 1800 / 2200) < 1e-9
+        assert abs(rate - 4500 / 2200) < 1e-9
 
         cost = await calculate_promocode_star_cost(session, Decimal(200), 1)
-        assert cost >= 180, f"промокод дешевле магазина: {cost}"
+        assert cost >= 450, f"промокод дешевле магазина: {cost}"
         assert cost > 100, "схема 100 Stars за 200 монет не пресечена"
 
-        # Цена тех же 200 монет в магазине (pack_200) = 200 * 1800/2200 ≈ 164
-        shop_price_200 = 200 * 1800 / 2200
+        # Цена тех же 200 монет в магазине (pack_200) = 200 * 4500/2200 ≈ 409
+        shop_price_200 = 200 * 4500 / 2200
         assert cost >= shop_price_200
 
         # Bulk-скидка не пробивает floor: 200 × 10 исп. не дешевле 2000 монет по курсу магазина
         cost_bulk = await calculate_promocode_star_cost(session, Decimal(200), 10)
-        assert cost_bulk >= 2000 * (1800 / 2200) * 1.10 - 0.001
+        assert cost_bulk >= 2000 * (4500 / 2200) * 1.10 - 0.001
 
         # Админ поднял цены магазина -> floor пересчитался вверх
         for k, v in (("shop_stars_pack_50", "550"), ("shop_stars_pack_100", "1100"), ("shop_stars_pack_200", "2200")):
@@ -4133,8 +4134,8 @@ async def test_promocode_star_cost_exact_no_float_overcharge():
         await conn.run_sync(Base.metadata.create_all)
 
     async with Session() as session:
-        # floor = coins * (1800/2200) * 1.10 -> точные целые значения
-        cases = {250: 225, 100: 90, 150: 135, 300: 270, 200: 180}
+        # floor = coins * (4500/2200) * 1.10 -> те же цены, умноженные на 2,5
+        cases = {250: 563, 100: 225, 150: 338, 300: 675, 200: 450}
         for coins, expected in cases.items():
             cost = await calculate_promocode_star_cost(session, Decimal(coins), 1)
             assert cost == expected, f"{coins} монет: {cost} != {expected} (float-переплата)"
@@ -4153,10 +4154,10 @@ async def test_rub_packages_recalculated_from_rate():
         await conn.run_sync(Base.metadata.create_all)
 
     async with Session() as session:
-        # Дефолт: 10 монет за рубль -> 10/50/100/500 ₽ (как было в прайсе)
+        # Дефолт: 4 монеты за рубль -> цены пакетов повышены примерно в 2,5 раза.
         packs = await get_shop_card_packages(session)
-        assert [packs[k]["amount"] for k in ("coins_10", "coins_50", "coins_100", "coins_500")] == [10, 50, 100, 500]
-        assert packs["vip_150"]["amount"] == 150
+        assert [packs[k]["amount"] for k in ("coins_10", "coins_50", "coins_100", "coins_500")] == [25, 125, 250, 1250]
+        assert packs["vip_150"]["amount"] == 375
         assert packs["vip_150"]["reward_type"] == "vip"
 
         # Админ изменил курс -> все цены пересчитаны, пакет не дешевле прямого доната
@@ -4177,6 +4178,50 @@ async def test_rub_packages_recalculated_from_rate():
         await set_setting(session, "vip_price_rub", "200")
         packs = await get_shop_card_packages(session)
         assert packs["vip_150"]["amount"] == 200
+
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_shop_price_migration_scales_existing_overrides_once():
+    from app.services import (
+        migrate_shop_prices_increased, get_shop_card_packages,
+        get_shop_star_packages, get_setting,
+    )
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    Session = async_sessionmaker(engine, expire_on_commit=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with Session() as session:
+        for key, value in (
+            ("shop_stars_starterpack", "81"),
+            ("shop_stars_pack_50", "500"),
+            ("shop_rub_coins_50", "70"),
+            ("vip_price_stars", "500"),
+            ("vip_price_rub", "160"),
+            ("rub_to_coins_rate", "10"),
+        ):
+            session.add(BotSetting(key=key, value=value))
+        await session.commit()
+
+        assert await migrate_shop_prices_increased(session) is True
+        assert await migrate_shop_prices_increased(session) is False
+        assert await get_setting(session, "shop_stars_starterpack") == "200"
+        assert await get_setting(session, "shop_stars_pack_50") == "1250"
+        assert await get_setting(session, "shop_rub_coins_50") == "175"
+        assert await get_setting(session, "vip_price_stars") == "1250"
+        assert await get_setting(session, "vip_price_rub") == "400"
+        assert await get_setting(session, "rub_to_coins_rate") == "4"
+
+        # Runtime-переопределённые цены также реально используются витриной.
+        vip_price, _, _ = await get_current_prices(session)
+        assert vip_price == 1250
+        rub_packs = await get_shop_card_packages(session)
+        assert rub_packs["coins_50"]["amount"] == 175
+        star_packs = await get_shop_star_packages(session)
+        assert star_packs["pack_50"]["stars"] == 1250
 
     await engine.dispose()
 

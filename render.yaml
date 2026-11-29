@@ -41,9 +41,9 @@ services:
       - key: CARD_PAYMENT_URL
         value: "https://www.tbank-online.com/rm/r_ZAVxbmCrOP.IZpYpwbnlB/CRDOu48229"
       - key: RUB_TO_COINS_RATE
-        value: "10.0"
+        value: "4.0"
       - key: VIP_PRICE_RUB
-        value: "150.0"
+        value: "375.0"
       - key: ENABLE_ARCADE
         sync: false
       - key: ENABLE_LOTTERY

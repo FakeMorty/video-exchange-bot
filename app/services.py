@@ -12,7 +12,7 @@ import re
 import json
 from urllib.parse import urlsplit, urlunsplit
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 from sqlalchemy import select, func, desc, update, delete, or_, and_, Text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.i18n import current_language, language_scope, normalize_language, t
@@ -3777,6 +3777,60 @@ def _parse_price_int(raw: str | None, default: int, max_value: int = 100_000_000
     return val
 
 
+SHOP_PRICE_INCREASE_MIGRATION_KEY = "shop_prices_increased_2026_11_v1"
+
+
+async def migrate_shop_prices_increased(session: AsyncSession) -> bool:
+    """Однократно масштабирует сохранённые runtime-цены вместе с новыми дефолтами.
+
+    Значения, заданные администратором в БД, перекрывают конфиг, поэтому без
+    этой миграции опубликованные цены остались бы прежними после обновления кода.
+    """
+    from app.models import BotSetting
+
+    marker = await get_setting(session, SHOP_PRICE_INCREASE_MIGRATION_KEY, "")
+    if marker:
+        return False
+
+    keys = [
+        "shop_stars_starterpack", "shop_stars_pack_50",
+        "shop_stars_pack_100", "shop_stars_pack_200",
+        "shop_rub_coins_10", "shop_rub_coins_50",
+        "shop_rub_coins_100", "shop_rub_coins_500",
+        "vip_price_stars", "vip_price_rub", "rub_to_coins_rate",
+    ]
+    result = await session.execute(select(BotSetting).where(BotSetting.key.in_(keys)))
+    settings = {setting.key: setting for setting in result.scalars().all()}
+    for key in keys:
+        setting = settings.get(key)
+        if setting is None or not setting.value:
+            continue
+        try:
+            value = Decimal(str(setting.value).strip())
+            if not value.is_finite() or value <= 0:
+                continue
+            if key == "rub_to_coins_rate":
+                # Меньше монет за рубль означает большую рублёвую цену.
+                increased = value / Decimal("2.5")
+                setting.value = format(increased.normalize(), "f")
+            else:
+                increased = value * Decimal("2.5")
+                # У старт-пака старый прайс 81 Stars превращается в 202,5;
+                # округляем именно его до аккуратных десятков (200 Stars).
+                step = Decimal("10") if key == "shop_stars_starterpack" else Decimal("1")
+                increased = (increased / step).quantize(
+                    Decimal("1"), rounding=ROUND_HALF_UP
+                ) * step
+                setting.value = str(int(increased))
+        except Exception:
+            # Некорректные ручные значения остаются нетронутыми.
+            continue
+
+    session.add(BotSetting(key=SHOP_PRICE_INCREASE_MIGRATION_KEY, value="done"))
+    await session.commit()
+    return True
+
+
 async def get_shop_star_packages(session: AsyncSession) -> dict:
     """Актуальные пакеты Stars: STARS_PACKAGES + переопределения shop_stars_<key>."""
     packs = {
@@ -3913,7 +3967,10 @@ async def get_current_prices(session: AsyncSession, user_id: int | None = None):
         sale = await get_active_sale(session)
         active_events = await get_active_events(session)
 
-        vip_price = int(VIP_PRICE_STARS)
+        vip_price = _parse_price_int(
+            await get_setting(session, "vip_price_stars", ""),
+            int(VIP_PRICE_STARS),
+        )
         packs = await get_shop_star_packages(session)
 
         # Приоритет систем скидок (берётся максимальная, не суммируются):

@@ -106,8 +106,8 @@ CARD_PAYMENT_URL = _get_str(
     "https://www.tbank-online.com/rm/r_ZAVxbmCrOP.IZpYpwbnlB/CRDOu48229",
 )
 CARD_PAYMENT_NUMBER = _get_str("CARD_PAYMENT_NUMBER", "2200701234326400")
-RUB_TO_COINS_RATE = _get_float("RUB_TO_COINS_RATE", 10.0)  # 1 RUB = 10 монет
-VIP_PRICE_RUB = _get_float("VIP_PRICE_RUB", 150.0)        # 150 RUB = 30 дней VIP
+RUB_TO_COINS_RATE = _get_float("RUB_TO_COINS_RATE", 4.0)  # 1 RUB = 4 монеты
+VIP_PRICE_RUB = _get_float("VIP_PRICE_RUB", 375.0)       # 375 RUB = 30 дней VIP
 
 # ── PDF-отчёты (админка) ──
 # Отчёт по всем пользователям режется на батчи: один файл = один батч.
@@ -121,9 +121,9 @@ REPORT_TIMEOUT_SECONDS = max(60, _get_int("REPORT_TIMEOUT_SECONDS", 240))
 REPORT_MAX_FILE_MB = max(5, _get_int("REPORT_MAX_FILE_MB", 45))
 REPORT_MAX_TEXT_CHARS = max(100, _get_int("REPORT_MAX_TEXT_CHARS", 200))
 
-# Viewer-friendly пакеты Stars (заградительные цены ~в 9 раз дороже)
-# Цены на те же пакеты монет увеличены в 3 раза относительно базового прайса.
-STARTER_PACK_STARS = _get_int("STARTER_PACK_STARS", 81)
+# Viewer-friendly пакеты Stars; цены повышены примерно в 2,5 раза,
+# состав пакетов (количество монет) сохранён.
+STARTER_PACK_STARS = _get_int("STARTER_PACK_STARS", 200)
 STARTER_PACK_COINS = _get_int("STARTER_PACK_COINS", 500)
 # Через сколько просмотров за день показать «залипшему» юзеру оффер первого платежа
 UPSELL_AFTER_VIEWS = _get_int("UPSELL_AFTER_VIEWS", 8)
@@ -138,9 +138,9 @@ DAILY_VIDEO_UPLOAD_LIMIT = _get_int("DAILY_VIDEO_UPLOAD_LIMIT", 100)
 
 STARS_PACKAGES = {
     "starterpack": {"stars": STARTER_PACK_STARS, "coins": STARTER_PACK_COINS, "title": f"Старт-пак: {STARTER_PACK_COINS} монет"},
-    "pack_50":  {"stars": 450, "coins": 500,  "title": "500 монет"},
-    "pack_100": {"stars": 900, "coins": 1000, "title": "1 000 монет"},
-    "pack_200": {"stars": 1800, "coins": 2200, "title": "2 200 монет"},
+    "pack_50":  {"stars": 1125, "coins": 500,  "title": "500 монет"},
+    "pack_100": {"stars": 2250, "coins": 1000, "title": "1 000 монет"},
+    "pack_200": {"stars": 4500, "coins": 2200, "title": "2 200 монет"},
 }
 
 # Пакеты за реальные деньги (Примерно 1 Star = 2 RUB)
@@ -156,11 +156,11 @@ MONEY_PACKAGES = {
 # amount = ceil(coins / rub_to_coins_rate), если админ не задал свою цену
 # (настройка shop_rub_<key>). VIP-пакет берёт цену из vip_price_rub.
 CARD_ORDER_PACKAGES = {
-    "coins_10":  {"amount": 10,  "coins": 100,  "title": "100 монет"},
-    "coins_50":  {"amount": 50,  "coins": 500,  "title": "500 монет"},
-    "coins_100": {"amount": 100, "coins": 1000, "title": "1 000 монет"},
-    "vip_150":   {"amount": 150, "coins": 0, "reward_type": "vip", "title": "VIP на 30 дней"},
-    "coins_500": {"amount": 500, "coins": 5000, "title": "5 000 монет"},
+    "coins_10":  {"amount": 25,   "coins": 100,  "title": "100 монет"},
+    "coins_50":  {"amount": 125,  "coins": 500,  "title": "500 монет"},
+    "coins_100": {"amount": 250,  "coins": 1000, "title": "1 000 монет"},
+    "vip_150":   {"amount": 375,  "coins": 0, "reward_type": "vip", "title": "VIP на 30 дней"},
+    "coins_500": {"amount": 1250, "coins": 5000, "title": "5 000 монет"},
 }
 # Совместимость со старым именем (DonationAlerts удалён).
 DA_ORDER_PACKAGES = CARD_ORDER_PACKAGES
@@ -208,7 +208,7 @@ XP_PER_GAME = _get_int("XP_PER_GAME", 3)
 # ============================
 # VIP
 # ============================
-VIP_PRICE_STARS = _get_int("VIP_PRICE_STARS", 450)
+VIP_PRICE_STARS = _get_int("VIP_PRICE_STARS", 1125)
 VIP_DURATION_DAYS = _get_int("VIP_DURATION_DAYS", 30)
 VIP_BONUS_MULTIPLIER = _get_float("VIP_BONUS_MULTIPLIER", 2.0) # Снижено с 3.0 для баланса
 VIP_FREE_PHOTOS = True
