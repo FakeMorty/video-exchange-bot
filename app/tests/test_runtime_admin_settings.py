@@ -77,6 +77,32 @@ async def test_low_balance_hint_uses_admin_threshold_and_interval_settings():
     await engine.dispose()
 
 
+def test_admin_settings_explain_values_and_validate_inputs():
+    from app.admin_handlers import (
+        _ADMIN_SETTING_GUIDES,
+        _parse_admin_setting_value,
+        _setting_guide,
+    )
+
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).parents[1].joinpath("admin_handlers.py").read_text()
+    editable_keys = set(re.findall(r'settings_edit:([A-Za-z0-9_]+)', source))
+    assert editable_keys <= set(_ADMIN_SETTING_GUIDES)
+
+    label, explanation, example = _setting_guide("vip_price_rub")
+    assert label == "Цена VIP за рубли"
+    assert "30 дней" in explanation
+    assert example == "375"
+
+    assert _parse_admin_setting_value("rub_to_coins_rate", "0,25") == ("0.25", None)
+    assert _parse_admin_setting_value("vip_price_rub", "500") == ("500", None)
+    assert _parse_admin_setting_value("vip_price_rub", "500.5") == (None, "integer")
+    assert _parse_admin_setting_value("smart_ad_video_chance", "1.1") == (None, "range")
+    assert _parse_admin_setting_value("daily_bonus_cap", "0") == ("0", None)
+
+
 @pytest.mark.asyncio
 async def test_lottery_draw_wait_uses_imported_seconds_per_ball(monkeypatch):
     import app.main as main
