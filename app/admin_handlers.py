@@ -1,4 +1,4 @@
-from app.i18n import t
+from app.i18n import current_language, t
 from app.models import utc_now
 import os
 import asyncio
@@ -2772,6 +2772,200 @@ class BotSettingsState(StatesGroup):
     waiting_welcome_banner = State()
 
 
+# Для каждого поля — простое название и объяснение без внутренних имён
+# переменных. Для испанского/португальского интерфейса пока используем английский.
+_ADMIN_SETTING_GUIDES = {
+    "starting_balance": ("Стартовый баланс", "Starting balance", "Сколько монет получит новый пользователь при первом запуске. На уже зарегистрированных не влияет.", "Coins a new user receives on their first start. Existing users are not affected.", "100"),
+    "watch_cost": ("Цена просмотра", "Cost per view", "Сколько монет списывается за один просмотр видео.", "Coins charged for one video view.", "1"),
+    "upload_reward": ("Награда за видео", "Video upload reward", "Сколько монет автор получает за одобренное видео.", "Coins an author receives for an approved video.", "10"),
+    "photo_upload_reward": ("Награда за фото", "Photo upload reward", "Сколько монет автор получает за одобренное фото.", "Coins an author receives for an approved photo.", "5"),
+    "referral_reward_inviter": ("Бонус пригласившему", "Referrer bonus", "Сколько монет получит тот, кто пригласил нового пользователя.", "Coins awarded to the person who invited a new user.", "20"),
+    "referral_reward_new_user": ("Бонус новому пользователю", "New user referral bonus", "Сколько монет получит новый пользователь по приглашению.", "Coins awarded to a new user who joins through an invite.", "10"),
+    "daily_bonus_base": ("Ежедневный бонус — начальная сумма", "Daily bonus — starting amount", "Сколько монет даётся в первый день серии ежедневных входов.", "Coins awarded on the first day of a consecutive daily check-in streak.", "5"),
+    "daily_bonus_increase": ("Ежедневный бонус — прирост за день", "Daily bonus — daily increase", "На сколько монет растёт бонус за каждый следующий день серии.", "How many extra coins are added for each consecutive day.", "1"),
+    "daily_bonus_cap": ("Ежедневный бонус — максимум", "Daily bonus — maximum", "Верхний предел ежедневной награды. 0 полностью отключает этот бонус.", "Maximum daily reward. 0 turns this bonus off.", "34"),
+    "first_purchase_daily_bonus": ("Бонус за первую покупку дня", "First purchase of the day bonus", "Дополнительные монеты за первую успешную покупку пользователя в этот день.", "Extra coins for a user's first successful purchase that day.", "10"),
+    "shop_stars_starterpack": ("Стартовый пакет за Stars", "Starter pack price in Stars", "Цена старт-пакета в Telegram Stars. Количество монет в пакете не меняется.", "Price of the starter pack in Telegram Stars. The coin amount stays the same.", "200"),
+    "shop_stars_pack_50": ("Пакет 500 монет за Stars", "500-coin pack price in Stars", "Цена пакета на 500 монет в Telegram Stars.", "Telegram Stars price for the 500-coin pack.", "1125"),
+    "shop_stars_pack_100": ("Пакет 1 000 монет за Stars", "1,000-coin pack price in Stars", "Цена пакета на 1 000 монет в Telegram Stars.", "Telegram Stars price for the 1,000-coin pack.", "2250"),
+    "shop_stars_pack_200": ("Пакет 2 200 монет за Stars", "2,200-coin pack price in Stars", "Цена пакета на 2 200 монет в Telegram Stars.", "Telegram Stars price for the 2,200-coin pack.", "4500"),
+    "rub_to_coins_rate": ("Монет за 1 рубль", "Coins per ruble", "Сколько монет начисляется за 1 ₽. Например, курс 4 означает: перевод 100 ₽ даст 400 монет, а пакет на 500 монет будет стоить 125 ₽. Чем меньше курс, тем дороже пакеты.", "Coins credited for 1 RUB. For example, a rate of 4 means a 100 RUB transfer gives 400 coins, and the 500-coin pack costs 125 RUB. A lower rate makes packages more expensive.", "4"),
+    "vip_price_rub": ("Цена VIP за рубли", "VIP price in rubles", "Цена VIP на 30 дней при переводе на карту.", "Price for 30 days of VIP when paying by bank transfer.", "375"),
+    "shop_rub_coins_10": ("Пакет 100 монет за рубли", "100-coin pack price in rubles", "Отдельная цена пакета на 100 монет. Перекрывает расчёт по курсу монет за рубль.", "Custom price for the 100-coin pack. Overrides the coins-per-ruble calculation.", "25"),
+    "shop_rub_coins_50": ("Пакет 500 монет за рубли", "500-coin pack price in rubles", "Отдельная цена пакета на 500 монет. Перекрывает расчёт по курсу.", "Custom price for the 500-coin pack. Overrides the exchange-rate calculation.", "125"),
+    "shop_rub_coins_100": ("Пакет 1 000 монет за рубли", "1,000-coin pack price in rubles", "Отдельная цена пакета на 1 000 монет. Перекрывает расчёт по курсу.", "Custom price for the 1,000-coin pack. Overrides the exchange-rate calculation.", "250"),
+    "shop_rub_coins_500": ("Пакет 5 000 монет за рубли", "5,000-coin pack price in rubles", "Отдельная цена пакета на 5 000 монет. Перекрывает расчёт по курсу.", "Custom price for the 5,000-coin pack. Overrides the exchange-rate calculation.", "1250"),
+    "vip_price_stars": ("Цена VIP за Stars", "VIP price in Stars", "Цена VIP-подписки в Telegram Stars.", "Telegram Stars price for the VIP subscription.", "1125"),
+    "vip_duration_days": ("Срок действия VIP", "VIP duration", "На сколько дней выдаётся VIP после покупки.", "How many days VIP lasts after purchase.", "30"),
+    "vip_bonus_multiplier": ("Множитель наград VIP", "VIP reward multiplier", "Во сколько раз умножаются поддерживаемые VIP-награды. Например, 2 означает удвоенную награду.", "Multiplier for eligible VIP rewards. For example, 2 doubles the reward.", "2"),
+    "vip_watch_discount": ("Скидка VIP на просмотр", "VIP view discount", "Доля скидки на просмотр для VIP: 0.5 означает скидку 50%, 0 — без скидки.", "VIP view discount as a fraction: 0.5 means 50% off; 0 means no discount.", "0.5"),
+    "lootbox_coin_price": ("Цена лутбокса в монетах", "Loot box price in coins", "Сколько монет стоит одно открытие лутбокса.", "Coin cost for one loot box opening.", "100"),
+    "lootbox_star_price": ("Цена лутбокса в Stars", "Loot box price in Stars", "Сколько Telegram Stars стоит одно открытие лутбокса.", "Telegram Stars cost for one loot box opening.", "45"),
+    "arcade_min_bet": ("Минимальная ставка в аркаде", "Arcade minimum bet", "Минимум монет, который можно поставить за один забег.", "Minimum number of coins that can be wagered in one run.", "10"),
+    "arcade_max_bet": ("Максимальная ставка в аркаде", "Arcade maximum bet", "Максимум монет, который можно поставить за один забег.", "Maximum number of coins that can be wagered in one run.", "250"),
+    "arcade_max_multiplier": ("Максимальный выигрышный множитель", "Arcade maximum multiplier", "Предел множителя ставки. При достижении этого значения забег завершается автоматически.", "Maximum wager multiplier. The run ends automatically when it is reached.", "50"),
+    "arcade_daily_profit_cap": ("Дневной лимит чистого выигрыша", "Daily net winnings limit", "Максимальная чистая прибыль одного игрока за день в аркаде. 0 отключает ограничение.", "Maximum net arcade winnings per player per day. 0 removes the cap.", "500"),
+    "arcade_run_ttl_minutes": ("Время до возврата зависшей ставки", "Stale arcade run timeout", "Через сколько минут незавершённый забег закрывается, а ставка возвращается.", "Minutes before an unfinished run is closed and its wager refunded.", "30"),
+    "smart_ad_video_chance": ("Шанс показать рекламу", "Chance to show an ad", "Вероятность рекламы при подходящем просмотре: 0.35 означает 35%, 0 — реклама выключена.", "Ad probability on an eligible view: 0.35 means 35%; 0 turns it off.", "0.35"),
+    "smart_ad_forced_watch_seconds": ("Обязательное время просмотра рекламы", "Required ad watch time", "Сколько секунд пользователь должен смотреть рекламный ролик, чтобы получить награду.", "Seconds a user must watch an ad to receive its reward.", "5"),
+    "smart_ad_min_interval_minutes": ("Пауза между рекламой", "Minimum gap between ads", "Минимум минут между рекламными показами одному пользователю.", "Minimum minutes between ads shown to the same user.", "15"),
+    "smart_ad_low_balance_threshold": ("Порог низкого баланса", "Low balance threshold", "Если у пользователя меньше этого количества монет, бот может показать подсказку о пополнении.", "Users below this coin balance may see a top-up hint.", "6"),
+    "smart_ad_low_balance_hint_interval": ("Пауза между подсказками о балансе", "Low balance hint interval", "Сколько минут ждать до следующей подсказки одному пользователю.", "Minutes to wait before showing another balance hint to the same user.", "30"),
+    "offer_daily_reward_cap": ("Дневной лимит наград за задания", "Daily offer reward limit", "Максимум монет, который один пользователь может получить за задания за день. 0 отключает лимит.", "Maximum coins one user can earn from offers per day. 0 removes the cap.", "80"),
+    "videos_per_ad_interval": ("Видео между рекламными показами", "Videos between ad slots", "Через сколько просмотренных видео снова появляется рекламный слот.", "How many videos are watched before another ad slot can appear.", "10"),
+    "nickname_change_cost": ("Цена смены ника", "Nickname change cost", "Сколько монет стоит обычная смена уже установленного ника. 0 делает её бесплатной.", "Coin cost for changing an existing nickname. 0 makes it free.", "200"),
+    "nickname_min_length": ("Минимальная длина ника", "Minimum nickname length", "Минимальное количество символов в нике пользователя.", "Minimum number of characters in a user's nickname.", "4"),
+    "nickname_max_length": ("Максимальная длина ника", "Maximum nickname length", "Максимальное количество символов в нике пользователя.", "Maximum number of characters in a user's nickname.", "20"),
+    "daily_photo_limit": ("Фото в день на пользователя", "Daily photo limit", "Максимум фото, которые один пользователь может загрузить за день. 0 запрещает загрузку фото.", "Maximum photos one user can upload per day. 0 disables photo uploads.", "10"),
+    "promocode_creation_star_rate": ("Базовая цена промокода", "Base promo code price", "Базовое число Stars за одну монету в промокоде. Итоговая цена всё равно не может быть ниже цены магазина.", "Base Stars charged per coin in a promo code. The final price cannot undercut the shop.", "0.5"),
+    "promocode_star_price_markup": ("Наценка промокода к магазину", "Promo code shop markup", "Насколько промокод дороже магазина: 0.10 означает +10% к текущей цене монет в магазине.", "How much more a promo code costs than the shop: 0.10 means 10% extra.", "0.10"),
+    "promocode_bulk_discount_threshold": ("Порог большой скидки промокода", "Bulk promo discount threshold", "Начиная с какого числа использований применяется скидочный коэффициент.", "Number of uses from which the bulk discount factor applies.", "10"),
+    "promocode_bulk_discount_rate": ("Цена промокода при большой покупке", "Bulk promo price factor", "Доля базовой цены при скидке: 0.8 означает оплату 80% цены (скидка 20%).", "Share of base price after discount: 0.8 means pay 80% (20% off).", "0.8"),
+    "promocode_creator_bonus_percent": ("Бонус создателю промокода", "Promo creator bonus", "Процент монет от активации промокода, начисляемый создателю в подходящих случаях.", "Percentage of promo coins awarded to its creator in eligible cases.", "5"),
+    "promocode_max_amount": ("Максимум монет в промокоде", "Maximum promo code coins", "Наибольшее количество монет, которое можно указать в одном промокоде.", "Maximum number of coins allowed in one promo code.", "100000"),
+    "promocode_max_uses": ("Максимум активаций промокода", "Maximum promo code uses", "Наибольшее число пользователей, которые могут активировать один промокод.", "Maximum number of users who can redeem one promo code.", "100"),
+    "promocode_max_hours": ("Максимальный срок промокода", "Maximum promo code lifetime", "Максимальный срок действия промокода в часах.", "Maximum promo code lifetime in hours.", "168"),
+    "vip_free_promo_per_month": ("Бесплатных VIP-промокодов в месяц", "Free VIP promo codes per month", "Сколько бесплатных VIP-промокодов доступно одному VIP-пользователю за месяц.", "Free VIP promo codes available to one VIP user each month.", "1"),
+    "vip_free_promo_max_coins": ("Монет в бесплатном VIP-промокоде", "Coins in a free VIP promo code", "Максимальное количество монет в каждом бесплатном VIP-промокоде.", "Maximum coins included in each free VIP promo code.", "100"),
+    "vip_free_promo_max_uses": ("Активаций бесплатного VIP-промокода", "Uses of a free VIP promo code", "Сколько раз можно активировать бесплатный VIP-промокод.", "How many times a free VIP promo code can be redeemed.", "1"),
+    "weekly_promo_day": ("День еженедельной раздачи", "Weekly giveaway day", "День недели, когда бот публикует секретное слово. Выбери день кнопкой ниже.", "Day when the bot posts the weekly secret word. Select it with a button below.", ""),
+    "weekly_promo_hour": ("Час еженедельной раздачи (UTC)", "Weekly giveaway hour (UTC)", "Час публикации секретного слова по UTC. Допустимо от 0 до 23.", "UTC hour when the secret word is posted. Choose a value from 0 to 23.", "20"),
+}
+
+_SETTING_TOGGLE_LABELS = {
+    "enable_lootboxes": ("Лутбоксы", "Loot boxes"),
+    "arcade_enabled": ("Космическая аркада", "Space arcade"),
+    "enable_lottery": ("Лотерея", "Lottery"),
+}
+
+_SETTINGS_DECIMAL_KEYS = {
+    "daily_bonus_base", "daily_bonus_increase", "daily_bonus_cap",
+    "first_purchase_daily_bonus", "rub_to_coins_rate", "vip_bonus_multiplier",
+    "vip_watch_discount", "arcade_min_bet", "arcade_max_bet",
+    "arcade_max_multiplier", "arcade_daily_profit_cap", "smart_ad_video_chance",
+    "smart_ad_low_balance_threshold", "offer_daily_reward_cap",
+    "promocode_creation_star_rate", "promocode_star_price_markup",
+    "promocode_bulk_discount_rate", "promocode_creator_bonus_percent",
+}
+_SETTINGS_ZERO_ALLOWED = {
+    "starting_balance", "upload_reward", "photo_upload_reward",
+    "referral_reward_inviter", "referral_reward_new_user", "daily_bonus_base",
+    "daily_bonus_increase", "daily_bonus_cap", "first_purchase_daily_bonus",
+    "vip_watch_discount", "arcade_daily_profit_cap", "smart_ad_video_chance",
+    "smart_ad_low_balance_threshold", "offer_daily_reward_cap",
+    "nickname_change_cost", "daily_photo_limit",
+}
+
+
+def _setting_guide(key: str) -> tuple[str, str, str]:
+    """Возвращает локализованные название, объяснение и пример."""
+    guide = _ADMIN_SETTING_GUIDES.get(key)
+    if guide:
+        ru_name, en_name, ru_help, en_help, example = guide
+        if current_language() == "ru":
+            return ru_name, ru_help, example
+        return en_name, en_help, example
+    return key.replace("_", " ").capitalize(), "Enter the value used by this setting.", "1"
+
+
+def _admin_setting_limits(key: str) -> tuple[Decimal, Decimal]:
+    minimum = Decimal("0") if key in _SETTINGS_ZERO_ALLOWED else Decimal("0.000001")
+    maximum = Decimal("100000000")
+    if key == "weekly_promo_hour":
+        return Decimal("0"), Decimal("23")
+    if key in {"smart_ad_video_chance", "vip_watch_discount", "promocode_bulk_discount_rate"}:
+        return Decimal("0"), Decimal("1")
+    if key == "promocode_creator_bonus_percent":
+        return Decimal("0"), Decimal("100")
+    return minimum, maximum
+
+
+def _setting_input_hint(key: str) -> str:
+    if key in {"smart_ad_video_chance", "vip_watch_discount", "promocode_bulk_discount_rate"}:
+        return "Дробное число от 0 до 1 (например, 0.5 = 50%)." if current_language() == "ru" else "Decimal from 0 to 1 (for example, 0.5 = 50%)."
+    if key == "promocode_creator_bonus_percent":
+        return "Процент от 0 до 100." if current_language() == "ru" else "A percentage from 0 to 100."
+    if key == "weekly_promo_hour":
+        return "Целое число от 0 до 23 (час UTC)." if current_language() == "ru" else "Whole number from 0 to 23 (UTC hour)."
+    if key in _SETTINGS_DECIMAL_KEYS:
+        return "Положительное число; дробную часть можно отделить точкой или запятой." if current_language() == "ru" else "Positive number; use a dot or comma for decimals."
+    if key in _SETTINGS_ZERO_ALLOWED:
+        return "Целое неотрицательное число; 0 допустим." if current_language() == "ru" else "Non-negative whole number; 0 is allowed."
+    return "Целое положительное число." if current_language() == "ru" else "Positive whole number."
+
+
+def _parse_admin_setting_value(key: str, raw: str) -> tuple[str | None, str | None]:
+    """Проверяет ввод из формы: возвращает (сохранённое значение, ошибка)."""
+    if key not in _ADMIN_SETTING_GUIDES or key == "weekly_promo_day":
+        return None, "unknown"
+    from decimal import Decimal, InvalidOperation
+    value = raw.strip().replace(",", ".")
+    try:
+        number = Decimal(value)
+        if not number.is_finite():
+            raise InvalidOperation
+    except (InvalidOperation, ValueError):
+        return None, "number"
+    minimum, maximum = _admin_setting_limits(key)
+    if number < minimum or number > maximum:
+        return None, "range"
+    if key not in _SETTINGS_DECIMAL_KEYS and number != number.to_integral_value():
+        return None, "integer"
+    if key in _SETTINGS_DECIMAL_KEYS:
+        return format(number.normalize(), "f"), None
+    return str(int(number)), None
+
+
+async def _get_admin_setting_current_value(session, key: str) -> str:
+    """Показывает фактически действующее значение, включая конфиг и пакетные цены."""
+    from app.services import get_setting, get_runtime_value
+
+    # Для цен показываем уже проверенное значение витрины, а не битый override.
+    if key.startswith("shop_stars_"):
+        from app.services import get_shop_star_packages
+        pack_key = key.removeprefix("shop_stars_")
+        packs = await get_shop_star_packages(session)
+        if pack_key in packs:
+            return str(packs[pack_key]["stars"])
+    if key.startswith("shop_rub_") or key == "vip_price_rub":
+        from app.services import get_shop_card_packages
+        packs = await get_shop_card_packages(session)
+        pack_key = "vip_150" if key == "vip_price_rub" else key.removeprefix("shop_rub_")
+        if pack_key in packs:
+            return str(packs[pack_key]["amount"])
+    if key == "rub_to_coins_rate":
+        from app.services import get_rub_to_coins_rate
+        return str(await get_rub_to_coins_rate(session))
+    if key == "vip_price_stars":
+        from app.config import VIP_PRICE_STARS
+        from app.services import _parse_price_int
+        raw = await get_setting(session, key, "")
+        return str(_parse_price_int(raw, VIP_PRICE_STARS))
+    if key.startswith("arcade_"):
+        from app.arcade import load_arcade_config
+        cfg = await load_arcade_config(session)
+        attr = {
+            "arcade_min_bet": "min_bet", "arcade_max_bet": "max_bet",
+            "arcade_max_multiplier": "max_multiplier",
+            "arcade_daily_profit_cap": "daily_profit_cap",
+            "arcade_run_ttl_minutes": "run_ttl_minutes",
+        }.get(key)
+        if attr:
+            return str(getattr(cfg, attr))
+
+    raw = await get_setting(session, key, "")
+    if raw:
+        return str(raw)
+    if key == "weekly_promo_day":
+        from app.config import WEEKLY_PROMO_DAY
+        return str(WEEKLY_PROMO_DAY)
+    if key == "weekly_promo_hour":
+        from app.config import WEEKLY_PROMO_HOUR
+        return str(WEEKLY_PROMO_HOUR)
+    value = await get_runtime_value(session, key)
+    return str(value) if value is not None else "(not set)"
+
+
 # ---------- Главное меню настроек ----------
 @router.callback_query(F.data == "admin_bot_settings")
 async def admin_bot_settings(callback: CallbackQuery):
@@ -2780,8 +2974,8 @@ async def admin_bot_settings(callback: CallbackQuery):
         return
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t('💰 Экономика'), callback_data="settings_economy")],
-        [InlineKeyboardButton(text=t('🛍 Магазин (цены)'), callback_data="settings_shop")],
+        [InlineKeyboardButton(text=t('💰 Экономика и бонусы'), callback_data="settings_economy")],
+        [InlineKeyboardButton(text=t('🛍 Магазин: цены пакетов'), callback_data="settings_shop")],
         [InlineKeyboardButton(text="👑 VIP", callback_data="settings_vip")],
         [InlineKeyboardButton(text=t('🎁 Лутбоксы'), callback_data="settings_games")],
         [InlineKeyboardButton(text=t('🚀 Аркада'), callback_data="settings_arcade")],
@@ -2790,12 +2984,12 @@ async def admin_bot_settings(callback: CallbackQuery):
         [InlineKeyboardButton(text=t('✏️ Никнеймы'), callback_data="settings_nicks")],
         [InlineKeyboardButton(text=t('🎟 Промокоды'), callback_data="settings_promos")],
         [InlineKeyboardButton(text=t('🖼 Приветствие и баннер'), callback_data="settings_welcome")],
-        [InlineKeyboardButton(text="🆓 ADMIN FREE", callback_data="settings_admin_free")],
-        [InlineKeyboardButton(text=t('📊 Текущие значения'), callback_data="settings_show_all")],
-        [InlineKeyboardButton(text=t('🗑 Сбросить все настройки'), callback_data="settings_reset_all")],
+        [InlineKeyboardButton(text=t('🆓 Бесплатные покупки админами'), callback_data="settings_admin_free")],
+        [InlineKeyboardButton(text=t('📊 Мои изменённые настройки'), callback_data="settings_show_all")],
+        [InlineKeyboardButton(text=t('🗑 Вернуть все стандартные настройки'), callback_data="settings_reset_all")],
         [InlineKeyboardButton(text=t('◀️ Назад'), callback_data="admin_center")],
     ])
-    await _safe_edit(callback, t('🔧 <b>Настройки бота</b>\n\nВыбери категорию:'), parse_mode="HTML", reply_markup=kb)
+    await _safe_edit(callback, t('🔧 <b>Настройки бота</b>\n\nВыбери раздел ниже. Внутри показаны текущие значения. Нажми на параметр, чтобы увидеть простое объяснение, пример ввода и способ сброса. Изменения применяются сразу.\n\n<i>Совет: меняй по одному параметру и сверяй результат в этом же разделе.</i>'), parse_mode="HTML", reply_markup=kb)
     await callback.answer()
 
 
@@ -2832,7 +3026,7 @@ async def settings_economy(callback: CallbackQuery):
     def v(db_val, default):
         return f"{db_val or default}"
     text = (
-        t('💰 <b>Экономика</b>\n\nСтартовый баланс: {arg0}\nПросмотр видео: {arg1}\nНаграда за видео: {arg2}\nНаграда за фото: {arg3}\n', arg0=v(sb, STARTING_BALANCE), arg1=v(wc, WATCH_COST), arg2=v(ur, UPLOAD_REWARD), arg3=v(pr, PHOTO_UPLOAD_REWARD))
+        t('💰 <b>Экономика и бонусы</b>\n\nНастрой, сколько монет пользователи получают за действия и бонусы. Значение «0» обычно отключает соответствующую награду.\n\nСтартовый баланс: {arg0}\nПросмотр видео: {arg1}\nНаграда за видео: {arg2}\nНаграда за фото: {arg3}\n', arg0=v(sb, STARTING_BALANCE), arg1=v(wc, WATCH_COST), arg2=v(ur, UPLOAD_REWARD), arg3=v(pr, PHOTO_UPLOAD_REWARD))
         + (t('Курс Stars→Coins (факт., по магазину): {stars_rate:.2f} монет за 1 Star\n', stars_rate=stars_rate) if stars_rate else "")
         + t('Реферал (пригласивший): {arg0}\nРеферал (новый): {arg1}\nБонус 1-й покупки: {arg2}\nЕжедневный: база {arg3}, шаг {arg4}, потолок {arg5} монет (0 = выключен)\n', arg0=v(ri, REFERRAL_REWARD_INVITER), arg1=v(rn, REFERRAL_REWARD_NEW_USER), arg2=v(fp, FIRST_PURCHASE_DAILY_BONUS), arg3=daily['daily_bonus_base'], arg4=daily['daily_bonus_increase'], arg5=daily['daily_bonus_cap'])
     )
@@ -2861,27 +3055,26 @@ async def settings_shop(callback: CallbackQuery):
         return
     async with async_session() as session:
         from app.services import (
-            get_setting, get_shop_star_packages, get_shop_card_packages,
+            get_shop_star_packages, get_shop_card_packages,
             get_shop_effective_star_rate, get_promocode_star_rate_effective,
+            get_rub_to_coins_rate,
         )
         star_packs = await get_shop_star_packages(session)
         rub_packs = await get_shop_card_packages(session)
-        rub_rate = await get_setting(session, "rub_to_coins_rate", "")
-        vip_rub = await get_setting(session, "vip_price_rub", "")
+        rub_rate = await get_rub_to_coins_rate(session)
+        vip_rub = rub_packs["vip_150"]["amount"]
         eff_rate = await get_shop_effective_star_rate(session)
         promo_rate = await get_promocode_star_rate_effective(session)
-    from app.config import STARS_PACKAGES, RUB_TO_COINS_RATE, VIP_PRICE_RUB
-    def v(db_val, default):
-        return f"{db_val or default}"
+    from app.config import STARS_PACKAGES
 
     text = (
-        t('🛍 <b>Магазин (цены)</b>\n\n⭐ <b>Telegram Stars:</b>\n')
+        t('🛍 <b>Магазин: цены пакетов</b>\n\nМеняешь только цену — количество выдаваемых монет не меняется. Курс «монет за 1 ₽» автоматически рассчитывает цены рублёвых пакетов; отдельная цена пакета перекрывает этот расчёт. Нажми на нужную строку, чтобы увидеть пример.\n\n⭐ <b>Telegram Stars:</b>\n')
     )
     for k, p in star_packs.items():
         mark = "" if p["stars"] == int(STARS_PACKAGES.get(k, {}).get("stars", p["stars"])) else " ✏️"
         text += f"• {t(p['title'])}: {p['stars']} Stars{mark}\n"
     text += (
-        t('\n💳 <b>Рубли (перевод на карту):</b>\n• Курс: 1 ₽ = {arg0} монет (цены пакетов пересчитываются от курса)\n', arg0=v(rub_rate, RUB_TO_COINS_RATE))
+        t('\n💳 <b>Рубли (перевод на карту):</b>\n• Курс: 1 ₽ = {arg0} монет (цены пакетов пересчитываются от курса)\n', arg0=format(rub_rate, "g"))
     )
     for k, p in rub_packs.items():
         if p.get("reward_type") == "vip":
@@ -2896,7 +3089,7 @@ async def settings_shop(callback: CallbackQuery):
         [InlineKeyboardButton(text=t('✏️ 500 монет ({arg0} Stars)', arg0=star_packs['pack_50']['stars']), callback_data="settings_edit:shop_stars_pack_50")],
         [InlineKeyboardButton(text=t('✏️ 1 000 монет ({arg0} Stars)', arg0=star_packs['pack_100']['stars']), callback_data="settings_edit:shop_stars_pack_100")],
         [InlineKeyboardButton(text=t('✏️ 2 200 монет ({arg0} Stars)', arg0=star_packs['pack_200']['stars']), callback_data="settings_edit:shop_stars_pack_200")],
-        [InlineKeyboardButton(text=t('✏️ Курс 1 ₽ = {arg0} монет', arg0=v(rub_rate, RUB_TO_COINS_RATE)), callback_data="settings_edit:rub_to_coins_rate")],
+        [InlineKeyboardButton(text=t('✏️ Курс 1 ₽ = {arg0} монет', arg0=format(rub_rate, "g")), callback_data="settings_edit:rub_to_coins_rate")],
         [InlineKeyboardButton(text=t('✏️ Цена VIP ({arg0} ₽)', arg0=v(vip_rub, VIP_PRICE_RUB)), callback_data="settings_edit:vip_price_rub")],
         [InlineKeyboardButton(text=t('✏️ 100 монет ({arg0} ₽)', arg0=rub_packs['coins_10']['amount']), callback_data="settings_edit:shop_rub_coins_10")],
         [InlineKeyboardButton(text=t('✏️ 500 монет ({arg0} ₽)', arg0=rub_packs['coins_50']['amount']), callback_data="settings_edit:shop_rub_coins_50")],
@@ -2924,7 +3117,7 @@ async def settings_vip(callback: CallbackQuery):
     def v(db_val, default):
         return f"{db_val or default}"
     text = (
-        t('👑 <b>VIP</b>\n\nЦена (Stars): {arg0}\nДлительность (дней): {arg1}\nМножитель монет: {arg2}\nСкидка на просмотр: {arg3}\n', arg0=v(vp, VIP_PRICE_STARS), arg1=v(vd, VIP_DURATION_DAYS), arg2=v(vb, VIP_BONUS_MULTIPLIER), arg3=v(vw, VIP_WATCH_DISCOUNT))
+        t('👑 <b>VIP</b>\n\nЗдесь настраиваются срок VIP и его преимущества. Множитель применяется к поддерживаемым наградам, скидка — к стоимости просмотра. Доля 0.5 означает скидку 50%.\n\nЦена (Stars): {arg0}\nДлительность (дней): {arg1}\nМножитель монет: {arg2}\nСкидка на просмотр: {arg3}\n', arg0=v(vp, VIP_PRICE_STARS), arg1=v(vd, VIP_DURATION_DAYS), arg2=v(vb, VIP_BONUS_MULTIPLIER), arg3=v(vw, VIP_WATCH_DISCOUNT))
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t('✏️ Цена VIP (Stars)'), callback_data="settings_edit:vip_price_stars")],
@@ -2952,7 +3145,7 @@ async def settings_games(callback: CallbackQuery):
     def v(db_val, default):
         return f"{db_val or default}"
     text = (
-        t('🎁 <b>Лутбоксы</b>\n\nЦена лутбокса (монеты): {arg0}\nЦена лутбокса (Stars): {arg1}\nЛутбоксы: {arg2}\n', arg0=v(lc, LOOTBOX_COIN_PRICE), arg1=v(ls, LOOTBOX_STAR_PRICE), arg2=v(eb, 'on' if ENABLE_LOOTBOXES else 'off'))
+        t('🎁 <b>Лутбоксы</b>\n\nУкажи стоимость одного открытия отдельно в монетах и Stars. Переключатель включает или выключает лутбоксы для пользователей.\n\nЦена лутбокса (монеты): {arg0}\nЦена лутбокса (Stars): {arg1}\nЛутбоксы: {arg2}\n', arg0=v(lc, LOOTBOX_COIN_PRICE), arg1=v(ls, LOOTBOX_STAR_PRICE), arg2=v(eb, 'on' if ENABLE_LOOTBOXES else 'off'))
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t('✏️ Цена лутбокса (монеты)'), callback_data="settings_edit:lootbox_coin_price")],
@@ -2978,7 +3171,7 @@ async def settings_arcade(callback: CallbackQuery):
     status_label = t('включена ✅') if cfg.enabled else t('отключена ⛔')
     toggle_label = t('выкл ⛔') if cfg.enabled else t('вкл ✅')
     text = (
-        t('🚀 <b>Космическая аркада</b> (Mini App)\n\nСтатус: {status_label}\nМин. ставка: <b>{min_bet}</b> монет\nМакс. ставка: <b>{max_bet}</b> монет\nМакс. множитель: <b>x{max_multiplier}</b>\nДневной кап чистой прибыли: <b>{daily_profit_cap}</b> монет\nTTL забега (возврат ставки): <b>{run_ttl_minutes}</b> мин\n\n<i>Математика волн (шансы/множители) зашита в коде — см. app/arcade.py.</i>', status_label=status_label, min_bet=cfg.min_bet, max_bet=cfg.max_bet, max_multiplier=cfg.max_multiplier, daily_profit_cap=cfg.daily_profit_cap, run_ttl_minutes=cfg.run_ttl_minutes)
+        t('🚀 <b>Космическая аркада</b> (Mini App)\n\nСтавка — монеты, которые игрок рискует потерять в забеге. Лимит прибыли защищает экономику; таймер возвращает ставку, если забег завис.\n\nСтатус: {status_label}\nМин. ставка: <b>{min_bet}</b> монет\nМакс. ставка: <b>{max_bet}</b> монет\nМакс. множитель: <b>x{max_multiplier}</b>\nДневной кап чистой прибыли: <b>{daily_profit_cap}</b> монет\nTTL забега (возврат ставки): <b>{run_ttl_minutes}</b> мин\n\n<i>Математика волн (шансы/множители) зашита в коде — см. app/arcade.py.</i>', status_label=status_label, min_bet=cfg.min_bet, max_bet=cfg.max_bet, max_multiplier=cfg.max_multiplier, daily_profit_cap=cfg.daily_profit_cap, run_ttl_minutes=cfg.run_ttl_minutes)
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t('🔘 Аркада: {toggle_label}', toggle_label=toggle_label), callback_data="settings_toggle:arcade_enabled")],
@@ -3016,7 +3209,7 @@ async def settings_ads(callback: CallbackQuery):
     def v(db_val, default):
         return f"{db_val or default}"
     text = (
-        t('📺 <b>Реклама и офферы</b>\n\nШанс рекламы в видео: {arg0}\nСекунды ожидания: {arg1}\nМин. интервал (мин): {arg2}\nПорог низкого баланса: {arg3}\nИнтервал подсказки (мин): {arg4}\nЛимит наград за офферы/день: {arg5}\nРеклама каждые N видео: {arg6}\n', arg0=v(vc, SMART_AD_VIDEO_CHANCE), arg1=v(fs, SMART_AD_FORCED_WATCH_SECONDS), arg2=v(mi, SMART_AD_MIN_INTERVAL_MINUTES), arg3=v(lb, SMART_AD_LOW_BALANCE_THRESHOLD), arg4=v(li, SMART_AD_LOW_BALANCE_HINT_INTERVAL_MINUTES), arg5=v(od, OFFER_DAILY_REWARD_CAP), arg6=v(vi, '10'))
+        t('📺 <b>Реклама и задания</b>\n\nШанс задаётся долей: 0.35 = 35%. Интервалы — минуты; лимиты — максимальные монеты за день. Эти параметры управляют частотой показов и наград.\n\nШанс рекламы в видео: {arg0}\nСекунды ожидания: {arg1}\nМин. интервал (мин): {arg2}\nПорог низкого баланса: {arg3}\nИнтервал подсказки (мин): {arg4}\nЛимит наград за офферы/день: {arg5}\nРеклама каждые N видео: {arg6}\n', arg0=v(vc, SMART_AD_VIDEO_CHANCE), arg1=v(fs, SMART_AD_FORCED_WATCH_SECONDS), arg2=v(mi, SMART_AD_MIN_INTERVAL_MINUTES), arg3=v(lb, SMART_AD_LOW_BALANCE_THRESHOLD), arg4=v(li, SMART_AD_LOW_BALANCE_HINT_INTERVAL_MINUTES), arg5=v(od, OFFER_DAILY_REWARD_CAP), arg6=v(vi, '10'))
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t('✏️ Шанс рекламы'), callback_data="settings_edit:smart_ad_video_chance")],
@@ -3048,7 +3241,7 @@ async def settings_nicks(callback: CallbackQuery):
     def v(db_val, default):
         return f"{db_val or default}"
     text = (
-        t('✏️ <b>Никнеймы</b>\n\nЦена смены ника: {arg0}\nМин. длина ника: {arg1}\nМакс. длина ника: {arg2}\nЛимит фото в день: {arg3}\n', arg0=v(nc, NICKNAME_CHANGE_COST), arg1=v(nm, NICKNAME_MIN_LENGTH), arg2=v(nx, NICKNAME_MAX_LENGTH), arg3=v(dl, DAILY_PHOTO_LIMIT))
+        t('✏️ <b>Никнеймы и загрузка фото</b>\n\nЭти значения задают цену обычной смены ника, допустимую длину и дневной лимит фото на пользователя.\n\nЦена смены ника: {arg0}\nМин. длина ника: {arg1}\nМакс. длина ника: {arg2}\nЛимит фото в день: {arg3}\n', arg0=v(nc, NICKNAME_CHANGE_COST), arg1=v(nm, NICKNAME_MIN_LENGTH), arg2=v(nx, NICKNAME_MAX_LENGTH), arg3=v(dl, DAILY_PHOTO_LIMIT))
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t('✏️ Цена смены ника'), callback_data="settings_edit:nickname_change_cost")],
@@ -3094,13 +3287,13 @@ async def settings_promos(callback: CallbackQuery):
     def v(db_val, default):
         return f"{db_val or default}"
     text = (
-        t('🎟 <b>Промокоды</b>\n\nБазовая цена (Stars за 1 монету): {arg0}\nНаценка к цене магазина: {arg1} (0.10 = +10%)\nТекущий курс магазина: {shop_rate:.3f} Stars/монета\n➜ Итоговая цена: ≈ <b>{eff_rate:.2f} Stars за 1 монету</b> — промокод не может быть дешевле магазина\nПорог bulk скидки: {arg4}\nRate bulk скидки: {arg5}\nБонус создателю (%): {arg6}\nМакс. сумма: {arg7}\nМакс. использований: {arg8}\nМакс. часов: {arg9}\nБесплатных промо VIP/мес: {arg10}\nМакс. монет в бесплатном VIP промо: {arg11}\nМакс. исп. в бесплатном VIP промо: {arg12}\n', arg0=v(sr, PROMOCODE_CREATION_STAR_RATE), arg1=v(mk, PROMOCODE_STAR_PRICE_MARKUP), shop_rate=shop_rate, eff_rate=eff_rate, arg4=v(bt, PROMOCODE_BULK_DISCOUNT_THRESHOLD), arg5=v(br, PROMOCODE_BULK_DISCOUNT_RATE), arg6=v(cb, PROMOCODE_CREATOR_BONUS_PERCENT), arg7=v(mx, PROMOCODE_MAX_AMOUNT), arg8=v(mu, PROMOCODE_MAX_USES), arg9=v(mh, PROMOCODE_MAX_HOURS), arg10=v(vp, VIP_FREE_PROMO_PER_MONTH), arg11=v(vmc, VIP_FREE_PROMO_MAX_COINS), arg12=v(vmu, VIP_FREE_PROMO_MAX_USES))
+        t('🎟 <b>Промокоды</b>\n\nЦена платного промокода считается по текущей цене магазина, поэтому он не будет дешевле покупки тех же монет. Коэффициент скидки 0.8 значит, что платится 80% исходной цены (скидка 20%).\n\nБазовая цена (Stars за 1 монету): {arg0}\nНаценка к цене магазина: {arg1} (0.10 = +10%)\nТекущий курс магазина: {shop_rate:.3f} Stars/монета\n➜ Итоговая цена: ≈ <b>{eff_rate:.2f} Stars за 1 монету</b> — промокод не может быть дешевле магазина\nПорог большой скидки: {arg4} активаций\nКоэффициент цены со скидкой: {arg5}\nБонус создателю (%): {arg6}\nМакс. сумма: {arg7}\nМакс. использований: {arg8}\nМакс. часов: {arg9}\nБесплатных промокодов VIP в месяц: {arg10}\nМакс. монет в бесплатном VIP-промокоде: {arg11}\nМакс. активаций бесплатного VIP-промокода: {arg12}\n', arg0=v(sr, PROMOCODE_CREATION_STAR_RATE), arg1=v(mk, PROMOCODE_STAR_PRICE_MARKUP), shop_rate=shop_rate, eff_rate=eff_rate, arg4=v(bt, PROMOCODE_BULK_DISCOUNT_THRESHOLD), arg5=v(br, PROMOCODE_BULK_DISCOUNT_RATE), arg6=v(cb, PROMOCODE_CREATOR_BONUS_PERCENT), arg7=v(mx, PROMOCODE_MAX_AMOUNT), arg8=v(mu, PROMOCODE_MAX_USES), arg9=v(mh, PROMOCODE_MAX_HOURS), arg10=v(vp, VIP_FREE_PROMO_PER_MONTH), arg11=v(vmc, VIP_FREE_PROMO_MAX_COINS), arg12=v(vmu, VIP_FREE_PROMO_MAX_USES))
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t('✏️ Базовая цена Stars за 1 монету'), callback_data="settings_edit:promocode_creation_star_rate")],
         [InlineKeyboardButton(text=t('✏️ Наценка к цене магазина'), callback_data="settings_edit:promocode_star_price_markup")],
-        [InlineKeyboardButton(text=t('✏️ Порог bulk скидки'), callback_data="settings_edit:promocode_bulk_discount_threshold")],
-        [InlineKeyboardButton(text=t('✏️ Rate bulk скидки'), callback_data="settings_edit:promocode_bulk_discount_rate")],
+        [InlineKeyboardButton(text=t('✏️ Порог большой скидки'), callback_data="settings_edit:promocode_bulk_discount_threshold")],
+        [InlineKeyboardButton(text=t('✏️ Цена со скидкой'), callback_data="settings_edit:promocode_bulk_discount_rate")],
         [InlineKeyboardButton(text=t('✏️ Бонус создателю'), callback_data="settings_edit:promocode_creator_bonus_percent")],
         [InlineKeyboardButton(text=t('✏️ Макс. сумма'), callback_data="settings_edit:promocode_max_amount")],
         [InlineKeyboardButton(text=t('✏️ Макс. использований'), callback_data="settings_edit:promocode_max_uses")],
@@ -3184,12 +3377,12 @@ async def settings_admin_free(callback: CallbackQuery):
     async with async_session() as session:
         from app.services import get_setting
         val = await get_setting(session, "admin_free_enabled", "false")
-    status = t('🟢 ВКЛЮЧЕНО (админы покупают всё бесплатно)') if val.lower() == "true" else t('🔴 ВЫКЛЮЧЕНО')
+    status = t('🟢 ВКЛЮЧЕНО — администраторы покупают бесплатно') if val.lower() == "true" else t('🔴 ВЫКЛЮЧЕНО — администраторы платят обычную цену')
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🔘 " + (t('Отключить') if val.lower() == "true" else t('Включить')), callback_data="toggle_admin_free")],
         [InlineKeyboardButton(text=t('◀️ Назад'), callback_data="admin_bot_settings")],
     ])
-    await _safe_edit(callback, f"🆓 <b>ADMIN FREE</b>\n\n{status}", parse_mode="HTML", reply_markup=kb)
+    await _safe_edit(callback, f"🆓 <b>{t('Бесплатные покупки админами')}</b>\n\n{status}\n\n{t('Это влияет только на аккаунты администраторов и не меняет цены для пользователей.')}", parse_mode="HTML", reply_markup=kb)
     await callback.answer()
 
 
@@ -3202,18 +3395,19 @@ async def admin_payments_menu(callback: CallbackQuery, state: FSMContext | None 
         await callback.answer()
         return
 
-    from app.config import CARD_PAYMENT_URL, RUB_TO_COINS_RATE, VIP_PRICE_RUB
-    from app.services import get_runtime_value
+    from app.config import CARD_PAYMENT_URL
+    from app.services import get_rub_to_coins_rate, get_shop_card_packages
     async with async_session() as session:
-        rub_rate = await get_runtime_value(session, "rub_to_coins_rate") or RUB_TO_COINS_RATE
-        vip_price_rub = await get_runtime_value(session, "vip_price_rub") or VIP_PRICE_RUB
+        rub_rate = await get_rub_to_coins_rate(session)
+        rub_packages = await get_shop_card_packages(session)
+        vip_price_rub = rub_packages["vip_150"]["amount"]
 
     text = (
-        t('💳 <b>Платежи (перевод на карту)</b>\n\n🔗 <b>Ссылка для оплаты:</b> <code>{CARD_PAYMENT_URL}</code>\n🤖 <b>Автоматизация:</b> отключена — сверка вручную\n\n📊 <b>Текущие настройки:</b>\n• 1 RUB ➔ <b>{arg3} монет</b>\n• VIP-подписка ➔ <b>{arg4} RUB / 30 дней</b>\n\nЦены пакетов в рублях пересчитываются от курса 1 RUB = N монет (точечные цены пакетов — в настройках «🛍 Магазин (цены)»).\n\nПользователь переводит точную сумму по ссылке и обязательно указывает в комментарии свой юзернейм в Telegram с символом @ (например, @Who5037) или Telegram ID. После проверки перевода начислите монеты/VIP через конвертер ниже — начисление произойдёт только после вашего подтверждения.', CARD_PAYMENT_URL=CARD_PAYMENT_URL, arg3=int(rub_rate), arg4=int(vip_price_rub))
+        t('💳 <b>Платежи (перевод на карту)</b>\n\n🔗 <b>Ссылка для оплаты:</b> <code>{CARD_PAYMENT_URL}</code>\n🤖 <b>Автоматизация:</b> отключена — сверка вручную\n\n📊 <b>Текущие настройки:</b>\n• 1 RUB ➔ <b>{arg3} монет</b>\n• VIP-подписка ➔ <b>{arg4} RUB / 30 дней</b>\n\nПример: курс 4 означает, что перевод 100 ₽ даёт 400 монет, а пакет 500 монет стоит 125 ₽. Курс автоматически задаёт цены пакетов; отдельная цена пакета в «🛍 Магазин» перекрывает расчёт.\n\nПользователь переводит точную сумму по ссылке и обязательно указывает в комментарии свой юзернейм в Telegram с символом @ (например, @Who5037) или Telegram ID. После проверки перевода начислите монеты/VIP через конвертер ниже — начисление произойдёт только после вашего подтверждения.', CARD_PAYMENT_URL=CARD_PAYMENT_URL, arg3=format(rub_rate, "g"), arg4=int(vip_price_rub))
     )
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t('✏️ Курс 1 RUB = {arg0} монет', arg0=int(rub_rate)), callback_data="settings_edit:rub_to_coins_rate")],
+        [InlineKeyboardButton(text=t('✏️ Курс 1 RUB = {arg0} монет', arg0=format(rub_rate, "g")), callback_data="settings_edit:rub_to_coins_rate")],
         [InlineKeyboardButton(text=t('✏️ Цена VIP ({arg0} RUB)', arg0=int(vip_price_rub)), callback_data="settings_edit:vip_price_rub")],
         [InlineKeyboardButton(text=t('➕ Начислить за перевод на карту'), callback_data="admin_card_manual_start")],
         [InlineKeyboardButton(text=t('◀️ Назад в панель'), callback_data="admin_center")],
@@ -3394,14 +3588,20 @@ async def settings_show_all(callback: CallbackQuery):
         return
     async with async_session() as session:
         from app.models import BotSetting
-        result = await session.execute(select(BotSetting).order_by(BotSetting.key))
+        from app.services import SHOP_PRICE_INCREASE_MIGRATION_KEY
+        result = await session.execute(
+            select(BotSetting)
+            .where(BotSetting.key != SHOP_PRICE_INCREASE_MIGRATION_KEY)
+            .order_by(BotSetting.key)
+        )
         settings = result.scalars().all()
     if not settings:
-        text = t('📊 <b>Все настройки</b>\n\nНет пользовательских настроек. Используются значения из config.py.')
+        text = t('📊 <b>Мои изменённые настройки</b>\n\nПока ничего не меняли вручную — бот использует стандартные значения. Чтобы увидеть смысл любого параметра, открой его раздел и нажми на него.')
     else:
-        text = t('📊 <b>Все пользовательские настройки</b>\n\n')
+        text = t('📊 <b>Мои изменённые настройки</b>\n\nЗдесь только значения, отличающиеся от стандартных. Чтобы сбросить одно значение, открой его раздел и нажми на параметр.\n\n')
         for s in settings:
-            text += f"• <code>{s.key}</code> = <b>{s.value}</b>\n"
+            label, _, _ = _setting_guide(s.key)
+            text += f"• <b>{escape(label)}</b>: <code>{escape(str(s.value))}</code>\n"
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t('🗑 Сбросить все'), callback_data="settings_reset_all")],
         [InlineKeyboardButton(text=t('◀️ Назад'), callback_data="admin_bot_settings")],
@@ -3417,10 +3617,10 @@ async def settings_reset_all(callback: CallbackQuery):
         await callback.answer()
         return
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t('✅ Да, сбросить'), callback_data="settings_reset_confirm")],
+        [InlineKeyboardButton(text=t('✅ Да, вернуть стандартные'), callback_data="settings_reset_confirm")],
         [InlineKeyboardButton(text=t('❌ Отмена'), callback_data="admin_bot_settings")],
     ])
-    await _safe_edit(callback, t('⚠️ <b>Ты точно хочешь продолжить?</b>\n\nЭто удалит все пользовательские настройки бота. Значения вернутся к дефолтным из config.py.'), parse_mode="HTML", reply_markup=kb)
+    await _safe_edit(callback, t('⚠️ <b>Вернуть все стандартные настройки?</b>\n\nЭто удалит все параметры, которые ты менял вручную в админке, и восстановит стандартные значения. Балансы пользователей и их данные не изменятся. Отменить это действие после подтверждения нельзя.'), parse_mode="HTML", reply_markup=kb)
     await callback.answer()
 
 
@@ -3432,7 +3632,10 @@ async def settings_reset_confirm(callback: CallbackQuery):
     async with async_session() as session:
         from sqlalchemy import delete
         from app.models import BotSetting
-        await session.execute(delete(BotSetting))
+        from app.services import SHOP_PRICE_INCREASE_MIGRATION_KEY
+        await session.execute(
+            delete(BotSetting).where(BotSetting.key != SHOP_PRICE_INCREASE_MIGRATION_KEY)
+        )
         await session.commit()
     await callback.answer(t('✅ Все настройки сброшены!'), show_alert=True)
     await admin_bot_settings(callback)
@@ -3445,61 +3648,137 @@ async def settings_edit_start(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
         return
     key = callback.data.split(":", 1)[1]
+    if key not in _ADMIN_SETTING_GUIDES:
+        await callback.answer(t('Неизвестная настройка.'), show_alert=True)
+        return
+
+    await state.clear()
     await state.update_data(settings_key=key)
-    
+    label, explanation, example = _setting_guide(key)
+    async with async_session() as session:
+        current_value = await _get_admin_setting_current_value(session, key)
+
     if key == "weekly_promo_day":
-        days = [t('ПН'), t('ВТ'), t('СР'), t('ЧТ'), t('ПТ'), t('СБ'), t('ВС')]
+        day_names = [t('ПН'), t('ВТ'), t('СР'), t('ЧТ'), t('ПТ'), t('СБ'), t('ВС')]
+        try:
+            day_index = int(current_value)
+            current_day = day_names[day_index] if 0 <= day_index < 7 else current_value
+        except (TypeError, ValueError):
+            current_day = current_value
         kb_rows = [
-            [
-                InlineKeyboardButton(text=days[0], callback_data="settings_set_day:0"),
-                InlineKeyboardButton(text=days[1], callback_data="settings_set_day:1"),
-                InlineKeyboardButton(text=days[2], callback_data="settings_set_day:2"),
-                InlineKeyboardButton(text=days[3], callback_data="settings_set_day:3"),
-            ],
-            [
-                InlineKeyboardButton(text=days[4], callback_data="settings_set_day:4"),
-                InlineKeyboardButton(text=days[5], callback_data="settings_set_day:5"),
-                InlineKeyboardButton(text=days[6], callback_data="settings_set_day:6"),
-            ],
-            [InlineKeyboardButton(text=t('Отмена'), callback_data="admin_bot_settings")],
+            [InlineKeyboardButton(text=day_names[i], callback_data=f"settings_set_day:{i}") for i in range(4)],
+            [InlineKeyboardButton(text=day_names[i], callback_data=f"settings_set_day:{i}") for i in range(4, 7)],
+            [InlineKeyboardButton(text="↩️ Вернуть стандартный день" if current_language() == "ru" else "↩️ Restore default day", callback_data="settings_reset_one:weekly_promo_day")],
+            [InlineKeyboardButton(text=t('❌ Отмена'), callback_data="settings_edit_cancel")],
         ]
-        await callback.message.answer(t('📅 <b>Выбери день недели для рассылки промокода:</b>'), parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows))
+        now_label = "Сейчас" if current_language() == "ru" else "Current"
+        choose_text = "Выбери день кнопкой ниже." if current_language() == "ru" else "Choose a day using the buttons below."
+        text = (
+            f"📅 <b>{escape(label)}</b>\n\n{escape(explanation)}\n\n"
+            f"<b>{now_label}:</b> {escape(str(current_day))}\n{choose_text}"
+        )
+        await callback.message.answer(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=kb_rows))
         await callback.answer()
         return
 
     await state.set_state(BotSettingsState.waiting_value)
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t('Отмена'), callback_data="admin_bot_settings")]])
-    await callback.message.answer(
-        t('✏️ Введи новое значение для <code>{key}</code>:\n\nДля сброса к дефолту отправь <code>-</code> (дефис).', key=key),
-        parse_mode="HTML",
-        reply_markup=kb,
-    )
+    if current_language() == "ru":
+        text = (
+            f"✏️ <b>{escape(label)}</b>\n\n{escape(explanation)}\n\n"
+            f"<b>Сейчас:</b> <code>{escape(current_value)}</code>\n"
+            f"<b>Пример:</b> <code>{escape(example)}</code>\n"
+            f"<b>Формат:</b> {escape(_setting_input_hint(key))}\n\n"
+            "Отправь новое значение отдельным сообщением.\n"
+            "Чтобы вернуть стандартное значение, нажми кнопку ниже или отправь дефис <code>-</code>."
+        )
+        reset_label, cancel_label = "↩️ Вернуть стандартное значение", "❌ Отмена"
+    else:
+        text = (
+            f"✏️ <b>{escape(label)}</b>\n\n{escape(explanation)}\n\n"
+            f"<b>Current value:</b> <code>{escape(current_value)}</code>\n"
+            f"<b>Example:</b> <code>{escape(example)}</code>\n"
+            f"<b>Format:</b> {escape(_setting_input_hint(key))}\n\n"
+            "Send the new value in a separate message.\n"
+            "To restore the standard value, tap the button below or send a hyphen <code>-</code>."
+        )
+        reset_label, cancel_label = "↩️ Restore standard value", "❌ Cancel"
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=reset_label, callback_data=f"settings_reset_one:{key}")],
+        [InlineKeyboardButton(text=cancel_label, callback_data="settings_edit_cancel")],
+    ])
+    await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
     await callback.answer()
 
 @router.callback_query(F.data.startswith("settings_set_day:"))
 async def settings_set_day(callback: CallbackQuery, state: FSMContext):
-    if not await check_admin(callback.from_user.id): return
-    day_val = callback.data.split(":")[1]
-    day_names = [t('ПН'), t('ВТ'), t('СР'), t('ЧТ'), t('ПТ'), t('СБ'), t('ВС')]
+    if not await check_admin(callback.from_user.id):
+        await callback.answer()
+        return
+    day_val = callback.data.split(":", 1)[1]
+    if day_val not in {str(i) for i in range(7)}:
+        await callback.answer(t('Неизвестный день недели.'), show_alert=True)
+        return
 
     data = await state.get_data()
     key = data.get("settings_key", "weekly_promo_day")
+    if key != "weekly_promo_day":
+        await state.clear()
+        await callback.answer(t('Сначала открой настройку дня недели заново.'), show_alert=True)
+        return
 
     async with async_session() as session:
         from app.services import set_setting
         await set_setting(session, key, day_val)
+    await state.clear()
+    await settings_weekly_promo(callback)
+
+
+@router.callback_query(F.data == "settings_edit_cancel")
+async def settings_edit_cancel(callback: CallbackQuery, state: FSMContext):
+    if not await check_admin(callback.from_user.id):
+        await callback.answer()
+        return
+    await state.clear()
+    await admin_bot_settings(callback)
+
+
+@router.callback_query(F.data.startswith("settings_reset_one:"))
+async def settings_reset_one(callback: CallbackQuery, state: FSMContext):
+    if not await check_admin(callback.from_user.id):
+        await callback.answer()
+        return
+    key = callback.data.split(":", 1)[1]
+    if key not in _ADMIN_SETTING_GUIDES:
+        await callback.answer(t('Неизвестная настройка.'), show_alert=True)
+        return
+    label, _, _ = _setting_guide(key)
+    async with async_session() as session:
+        from sqlalchemy import delete
+        from app.models import BotSetting
+        await session.execute(delete(BotSetting).where(BotSetting.key == key))
         await session.commit()
+        current_value = await _get_admin_setting_current_value(session, key)
+    if key == "weekly_promo_day":
+        day_names = [t('ПН'), t('ВТ'), t('СР'), t('ЧТ'), t('ПТ'), t('СБ'), t('ВС')]
+        try:
+            day_index = int(current_value)
+            current_value = day_names[day_index] if 0 <= day_index < 7 else current_value
+        except (TypeError, ValueError):
+            pass
+    await state.clear()
 
-    label = day_names[int(day_val)] if day_val.isdigit() and 0 <= int(day_val) < 7 else day_val
-    await callback.message.answer(t('✅ Настройка {key} успешно изменена: {label}!', key=key, label=label))
+    if current_language() == "ru":
+        text = f"✅ <b>{escape(label)}</b> возвращено к стандартному значению: <code>{escape(current_value)}</code>."
+        edit_label, back_label = "✏️ Изменить снова", "🔧 К настройкам"
+    else:
+        text = f"✅ <b>{escape(label)}</b> restored to its standard value: <code>{escape(current_value)}</code>."
+        edit_label, back_label = "✏️ Edit again", "🔧 Settings menu"
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=edit_label, callback_data=f"settings_edit:{key}")],
+        [InlineKeyboardButton(text=back_label, callback_data="settings_edit_cancel")],
+    ])
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     await callback.answer()
-
-
-
-def _is_numeric_setting_key(key: str) -> bool:
-    return key in ("rub_to_coins_rate", "vip_price_rub", "promocode_star_price_markup",
-                   "promocode_creation_star_rate", "vip_free_promo_max_coins",
-                   "vip_free_promo_max_uses") or key.startswith(("shop_stars_", "shop_rub_"))
 
 
 @router.message(BotSettingsState.waiting_value)
@@ -3508,43 +3787,66 @@ async def settings_edit_save(message: Message, state: FSMContext):
         return
     data = await state.get_data()
     key = data.get("settings_key", "")
-    value = message.text.strip()
+    if key not in _ADMIN_SETTING_GUIDES:
+        await state.clear()
+        await message.answer(t('Не удалось определить настройку. Открой её заново из меню.'))
+        return
+    if not message.text:
+        await message.answer(t('Отправь значение текстовым сообщением, например числом из подсказки.'))
+        return
 
-    if value != "-" and key in {"daily_bonus_base", "daily_bonus_increase", "daily_bonus_cap"}:
-        from decimal import Decimal, InvalidOperation
-        try:
-            amount = Decimal(value.replace(",", "."))
-            if not amount.is_finite() or not 0 <= amount <= 100000:
-                raise ValueError
-        except (InvalidOperation, ValueError):
-            await message.answer(t('❌ Введи число от 0 до 100000. Нулевой потолок отключает бонус.'))
-            return
-        value = str(amount)
-
-    if value != "-" and _is_numeric_setting_key(key):
-        try:
-            num = float(value.replace(",", "."))
-        except (ValueError, TypeError):
-            await message.answer(t('❌ Введи число (например <code>450</code> или <code>0.1</code>).'))
-            return
-        if num <= 0:
-            await message.answer(t('❌ Цена должна быть положительным числом.'))
-            return
-        value = str(int(num)) if num == int(num) else str(num)
-
-    async with async_session() as session:
-        from app.services import set_setting
-        if value == "-":
-            # Удаляем настройку — вернётся к дефолту
+    raw_value = message.text.strip()
+    label, _, example = _setting_guide(key)
+    if raw_value == "-":
+        async with async_session() as session:
             from sqlalchemy import delete
             from app.models import BotSetting
             await session.execute(delete(BotSetting).where(BotSetting.key == key))
             await session.commit()
-            await message.answer(t('✅ Настройка <code>{key}</code> сброшена к дефолтному значению.', key=key), parse_mode="HTML")
+            current_value = await _get_admin_setting_current_value(session, key)
+        await state.clear()
+        if current_language() == "ru":
+            answer = f"✅ <b>{escape(label)}</b> возвращено к стандартному значению: <code>{escape(current_value)}</code>."
         else:
-            await set_setting(session, key, value)
-            await message.answer(t('✅ Настройка <code>{key}</code> = <b>{value}</b>', key=key, value=value), parse_mode="HTML")
+            answer = f"✅ <b>{escape(label)}</b> restored to its standard value: <code>{escape(current_value)}</code>."
+        await message.answer(answer, parse_mode="HTML")
+        return
+
+    value, error = _parse_admin_setting_value(key, raw_value)
+    if error:
+        if current_language() == "ru":
+            if error == "number":
+                hint = f"Введи число, например <code>{escape(example)}</code>."
+            elif error == "integer":
+                hint = f"Здесь нужно целое число без дробной части. Например: <code>{escape(example)}</code>."
+            elif error == "range":
+                minimum, maximum = _admin_setting_limits(key)
+                hint = f"Значение вне допустимого диапазона: {minimum}–{maximum}. Проверь описание параметра и попробуй снова."
+            else:
+                hint = "Открой настройку заново из меню."
+            await message.answer(f"❌ {hint}", parse_mode="HTML")
+        else:
+            if error == "number":
+                hint = f"Enter a number, for example <code>{escape(example)}</code>."
+            elif error == "integer":
+                hint = f"Enter a whole number without decimals, for example <code>{escape(example)}</code>."
+            elif error == "range":
+                minimum, maximum = _admin_setting_limits(key)
+                hint = f"Value must be between {minimum} and {maximum}. Check the setting description and try again."
+            else:
+                hint = "Open the setting again from the menu."
+            await message.answer(f"❌ {hint}", parse_mode="HTML")
+        return
+
+    async with async_session() as session:
+        from app.services import set_setting
+        await set_setting(session, key, value)
     await state.clear()
+    if current_language() == "ru":
+        answer = f"✅ <b>{escape(label)}</b> сохранено: <code>{escape(value)}</code>. Изменение действует сразу."
+    else:
+        answer = f"✅ <b>{escape(label)}</b> saved as <code>{escape(value)}</code>. The change is active immediately."
+    await message.answer(answer, parse_mode="HTML")
 
 
 # ---------- ПЕРЕКЛЮЧАТЕЛИ ----------
@@ -3559,8 +3861,15 @@ async def settings_toggle(callback: CallbackQuery):
         current = await get_setting(session, key, "on")
         new_val = "off" if current.lower() == "on" else "on"
         await set_setting(session, key, new_val)
-    status = t('включён') if new_val == "on" else t('отключён')
-    await callback.answer(f"✅ {key} {status}!", show_alert=True)
+    name_pair = _SETTING_TOGGLE_LABELS.get(key, (key.replace("_", " "), key.replace("_", " ")))
+    name = name_pair[0] if current_language() == "ru" else name_pair[1]
+    if current_language() == "ru":
+        status = "включена" if new_val == "on" else "выключена"
+        notice = f"✅ {name}: {status}."
+    else:
+        status = "enabled" if new_val == "on" else "disabled"
+        notice = f"✅ {name}: {status}."
+    await callback.answer(notice, show_alert=True)
     # Перезапускаем текущее меню
     if key in ("enable_lottery", "enable_lootboxes"):
         await settings_games(callback)
@@ -3722,8 +4031,13 @@ async def toggle_admin_free(callback: CallbackQuery):
         new_val = "true" if current.lower() != "true" else "false"
         await set_setting(session, "admin_free_enabled", new_val)
 
-    status = t('включён') if new_val == "true" else t('отключён')
-    await callback.answer(f"🆓 ADMIN FREE {status}!", show_alert=True)
+    if current_language() == "ru":
+        status = "администраторы теперь покупают бесплатно" if new_val == "true" else "для администраторов действуют обычные цены"
+        notice = f"🆓 {status}."
+    else:
+        status = "admins can now buy for free" if new_val == "true" else "admins now pay the standard prices"
+        notice = f"🆓 {status}."
+    await callback.answer(notice, show_alert=True)
     await admin_bot_settings(callback)
 
 
