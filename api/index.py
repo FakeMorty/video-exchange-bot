@@ -222,6 +222,25 @@ async def _ensure_holiday_events() -> None:
         print(f"vercel holiday events error: {exc!r}", flush=True)
 
 
+async def _flush_moderation_notifications(bot) -> None:
+    """Opportunistically flush queued moderation notices on webhook requests.
+
+    Vercel has no persistent polling worker, so the periodic moderation
+    notification loop in app.main never runs there. Each Telegram update can
+    safely act as a lightweight trigger; the existing cooldown keeps notices
+    aggregated instead of sending one message per upload.
+    """
+    try:
+        from app.db import async_session
+        from app.services import should_flush_notifications, flush_mod_notifications
+
+        async with async_session() as session:
+            if await should_flush_notifications(session):
+                await flush_mod_notifications(bot, session)
+    except Exception as exc:
+        print(f"vercel moderation notification flush error: {exc!r}", flush=True)
+
+
 async def _ensure_bot_commands(bot) -> None:
     """Set the native Telegram command menu once per serverless instance.
 
@@ -545,6 +564,7 @@ async def app(scope, receive, send):
             await _ensure_holiday_events()
             update = Update.model_validate(data, context={"bot": bot})
             await dp.feed_update(bot, update)
+            await _flush_moderation_notifications(bot)
         except Exception as exc:  # не роняем функцию: Telegram иначе ретраит штормом
             print(f"vercel webhook error: {exc!r}", flush=True)
             await _json(send, 200, {"ok": False, "error": "update processing failed"})

@@ -4720,11 +4720,13 @@ async def flush_mod_notifications(bot, session: AsyncSession) -> int:
         except Exception:
             pass
 
-    # Пометить как отправленные
-    for n in pending:
-        n.is_sent = True
-        n.sent_at = utc_now()
-    await session.commit()
+    # Не терять уведомление, если ни одному администратору не удалось отправить.
+    # На серверлесс-хосте следующая webhook-активность повторит попытку.
+    if sent:
+        for n in pending:
+            n.is_sent = True
+            n.sent_at = utc_now()
+        await session.commit()
     return sent
 
 
@@ -4859,8 +4861,17 @@ async def should_flush_notifications(session: AsyncSession) -> bool:
 # APPROVE ALL
 # ============================
 
-async def approve_all_pending(session: AsyncSession, admin_id: int, limit: int = None) -> int:
-    """Одобрить все pending-видео и фото. Возвращает количество."""
+async def approve_all_pending(
+    session: AsyncSession,
+    admin_id: int,
+    limit: int = None,
+    approved_by_uploader: dict[int, dict] | None = None,
+) -> int:
+    """Одобрить pending-контент и вернуть количество.
+
+    Если передан ``approved_by_uploader``, пополняет сводку по Telegram ID:
+    число одобренных публикаций и фактически начисленная награда.
+    """
     from app.models import Video, User
     query = select(Video).where(Video.status == "pending")
     if limit:
@@ -4880,6 +4891,7 @@ async def approve_all_pending(session: AsyncSession, admin_id: int, limit: int =
     # Кэш наград: calculate_upload_reward делает несколько запросов в БД,
     # а у одного загрузчика в пачке может быть много файлов — считаем 1 раз.
     reward_cache: dict = {}
+    batch_summary: dict[int, dict] = {}
     for v in pending:
         # Условный UPDATE: если видео параллельно одобрили/отклонили вручную,
         # строка уже не pending — пропускаем, чтобы не наградить дважды.
@@ -4892,6 +4904,7 @@ async def approve_all_pending(session: AsyncSession, admin_id: int, limit: int =
             continue
         # Начисляем награду загрузчику (один раз за файл, см. approve_video)
         uploader = uploader_map.get(v.uploader_user_id)
+        reward = Decimal("0")
         if uploader:
             already_rewarded = (await session.execute(
                 select(BalanceLog.id).where(
@@ -4906,9 +4919,24 @@ async def approve_all_pending(session: AsyncSession, admin_id: int, limit: int =
                     reward_cache[cache_key] = await calculate_upload_reward(session, uploader.id, v.content_type)
                 reward = reward_cache[cache_key]
                 await change_balance_atomic(session, uploader.id, reward, "upload_approved", source_id=v.id)
+            if approved_by_uploader is not None:
+                summary = batch_summary.setdefault(
+                    uploader.telegram_id,
+                    {"count": 0, "reward": Decimal("0"), "language": uploader.language},
+                )
+                summary["count"] += 1
+                summary["reward"] += reward
         count += 1
     await log_user_action(session, admin_id, "approve_all", f"count={count}", auto_commit=False)
     await session.commit()
+    if approved_by_uploader is not None:
+        for telegram_id, batch_result in batch_summary.items():
+            total = approved_by_uploader.setdefault(
+                telegram_id,
+                {"count": 0, "reward": Decimal("0"), "language": batch_result["language"]},
+            )
+            total["count"] += batch_result["count"]
+            total["reward"] += batch_result["reward"]
     return count
 
 

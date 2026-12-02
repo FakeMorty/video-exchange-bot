@@ -2053,3 +2053,8 @@ EN_SOURCE.update({
     '🛍 Магазин: цены пакетов': '🛍 Shop: package prices',
     '🟢 ВКЛЮЧЕНО — администраторы покупают бесплатно': '🟢 ON — administrators can buy for free',
 })
+
+
+EN_SOURCE.update({
+    '✅ Твои публикации одобрены: {count}.\n💰 Начислено: {reward} монет.': '✅ Your submissions have been approved: {count}.\n💰 Coins credited: {reward}.',
+})

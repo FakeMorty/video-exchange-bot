@@ -77,10 +77,15 @@ async def test_approve_all_processes_batches_and_rewards_each_video_once(tmp_pat
             await session.commit()
             admin_id, author_id = admin.id, author.id
 
+        approved_by_uploader = {}
         async with session_factory() as session:
-            assert await approve_all_pending(session, admin_id, limit=2) == 2
+            assert await approve_all_pending(
+                session, admin_id, limit=2, approved_by_uploader=approved_by_uploader
+            ) == 2
         async with session_factory() as session:
-            assert await approve_all_pending(session, admin_id, limit=2) == 1
+            assert await approve_all_pending(
+                session, admin_id, limit=2, approved_by_uploader=approved_by_uploader
+            ) == 1
             assert await approve_all_pending(session, admin_id, limit=2) == 0
 
             statuses = (await session.execute(select(Video.status))).scalars().all()
@@ -91,6 +96,11 @@ async def test_approve_all_processes_batches_and_rewards_each_video_once(tmp_pat
                 select(BalanceLog).where(BalanceLog.source == "upload_approved")
             )).scalars().all()
             assert len(rewards) == 3
+            assert approved_by_uploader[99002] == {
+                "count": 3,
+                "reward": Decimal("30.00"),
+                "language": "ru",
+            }
     finally:
         await engine.dispose()
 
@@ -132,6 +142,60 @@ async def test_approve_all_confirm_runs_and_creates_missing_env_admin(tmp_path, 
             assert author.balance == Decimal("20.00")
 
         assert any("успешно завершено" in text for _chat_id, text, _kwargs in bot.messages)
+        assert any(
+            chat_id == 99102 and "Твои публикации одобрены: 2" in text and "20" in text
+            for chat_id, text, _kwargs in bot.messages
+        )
         assert not any("Произошла ошибка" in text for _chat_id, text, _kwargs in bot.messages)
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_failed_moderation_notice_remains_queued_for_retry(tmp_path, monkeypatch):
+    from app.models import ModNotification
+    import app.services as services
+
+    engine, session_factory = await _make_db(tmp_path)
+    try:
+        monkeypatch.setattr(services, "ADMINS", [99201])
+        async with session_factory() as session:
+            notice = ModNotification(kind="video", count=2, is_sent=False)
+            session.add(notice)
+            await session.commit()
+
+            class _FailingBot:
+                async def send_message(self, *_args, **_kwargs):
+                    raise RuntimeError("Telegram unavailable")
+
+            assert await services.flush_mod_notifications(_FailingBot(), session) == 0
+            await session.refresh(notice)
+            assert notice.is_sent is False
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_vercel_webhook_flushes_due_moderation_notifications(monkeypatch):
+    from unittest.mock import AsyncMock
+    import app.db as db_module
+    import app.services as services
+    from api.index import _flush_moderation_notifications
+
+    class _SessionContext:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    monkeypatch.setattr(db_module, "async_session", _SessionContext)
+    should_flush = AsyncMock(return_value=True)
+    flush = AsyncMock(return_value=1)
+    monkeypatch.setattr(services, "should_flush_notifications", should_flush)
+    monkeypatch.setattr(services, "flush_mod_notifications", flush)
+
+    bot = object()
+    await _flush_moderation_notifications(bot)
+    should_flush.assert_awaited_once()
+    flush.assert_awaited_once_with(bot, should_flush.await_args.args[0] if should_flush.await_args else None)
