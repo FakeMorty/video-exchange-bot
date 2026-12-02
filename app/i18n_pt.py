@@ -2084,3 +2084,8 @@ PT_SOURCE.update({
     '🛍 Магазин: цены пакетов': '🛍 Loja: preços dos pacotes',
     '🟢 ВКЛЮЧЕНО — администраторы покупают бесплатно': '🟢 ATIVADO — administradores compram grátis',
 })
+
+
+PT_SOURCE.update({
+    '✅ Твои публикации одобрены: {count}.\n💰 Начислено: {reward} монет.': '✅ Suas publicações foram aprovadas: {count}.\n💰 Moedas creditadas: {reward}.',
+})

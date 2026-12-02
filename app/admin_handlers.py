@@ -4388,12 +4388,32 @@ async def approve_all_pending_background_task(
 
     total_approved = 0
     last_progress_sent = 0
+    approved_by_uploader: dict[int, dict] = {}
+
+    async def notify_uploaders() -> None:
+        from app.i18n import language_scope
+        for telegram_id, summary in approved_by_uploader.items():
+            with language_scope(summary.get("language")):
+                notice = t(
+                    '✅ Твои публикации одобрены: {count}.\n💰 Начислено: {reward} монет.',
+                    count=summary["count"],
+                    reward=_fmt_coins_admin(summary["reward"]),
+                )
+            try:
+                await bot.send_message(telegram_id, notice)
+            except Exception as exc:
+                log_warning(logger, f"approve_all: не удалось уведомить автора {telegram_id}: {exc!r}")
 
     log_info(logger, f"approve_all: фоновое одобрение запущено (admin_user_id={admin_user_id}, batch_size={batch_size})")
     while True:
         try:
             async with async_session() as session:
-                count = await approve_all_pending(session, admin_user_id, limit=batch_size)
+                count = await approve_all_pending(
+                    session,
+                    admin_user_id,
+                    limit=batch_size,
+                    approved_by_uploader=approved_by_uploader,
+                )
                 total_approved += count
                 if count < batch_size:
                     break
@@ -4412,6 +4432,7 @@ async def approve_all_pending_background_task(
                 await asyncio.sleep(pause)
         except Exception as e:
             log_warning(logger, f"approve_all: ошибка на {total_approved} файле: {e!r}")
+            await notify_uploaders()
             try:
                 await bot.send_message(
                     admin_chat_id,
@@ -4423,6 +4444,7 @@ async def approve_all_pending_background_task(
             return
 
     log_info(logger, f"approve_all: завершено, всего одобрено {total_approved}")
+    await notify_uploaders()
     try:
         await bot.send_message(
             admin_chat_id,
